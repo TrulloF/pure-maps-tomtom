@@ -128,14 +128,15 @@ MapboxMap {
         readonly property string traffic:        "pure-source-traffic"
     }
 
-    // Colors of route warnings drawn on the route line, by kind.
+    // Colors of traffic drawn on the route line: closures, then by severity
+    // as in the TomTom Locus addon (yellow / orange / red).
     readonly property var trafficColors: {
-        "slow": "#fb8c00",
-        "roadworks": "#fdd835",
-        "hazard": "#ffb300",
-        "jam": "#e53935",
+        "low": "#fdd835",
+        "medium": "#fb8c00",
+        "high": "#e53935",
         "closure": "#b71c1c"
     }
+    readonly property var trafficKinds: ["jam", "slow", "closure", "roadworks", "hazard"]
 
     Behavior on bearing {
         RotationAnimation {
@@ -499,7 +500,7 @@ MapboxMap {
             map.addLayer(map.layers.traffic + kind, {
                              "type": "line",
                              "source": map.sources.traffic,
-                             "filter": ["==", "kind", kind],
+                             "filter": ["==", "level", kind],
                          }, map.firstLabelLayer);
         map.addLayer(map.layers.maneuvers, {
                          "type": "circle",
@@ -743,9 +744,10 @@ MapboxMap {
         var warnings = app.navigator ? app.navigator.warnings : [];
         for (var i = 0; i < warnings.length; i++) {
             var w = warnings[i];
-            if (!map.trafficColors[w.kind] || !w.line || w.line.length < 2) continue;
+            if (w.hidden || map.trafficKinds.indexOf(w.kind) < 0 || !w.line || w.line.length < 2) continue;
+            var level = w.kind === "closure" ? "closure" : (w.severity || "medium");
             features.push({ "type": "Feature",
-                            "properties": { "kind": w.kind },
+                            "properties": { "level": level },
                             "geometry": { "type": "LineString", "coordinates": w.line } });
         }
         map.updateSource(map.sources.traffic,

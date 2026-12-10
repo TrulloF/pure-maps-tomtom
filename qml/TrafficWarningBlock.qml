@@ -40,13 +40,14 @@ Rectangle {
     property var  status: app.navigator ? app.navigator.trafficStatus : null
     property var  warning: status && status.ahead && status.ahead.length > 0 ? status.ahead[0] : null
 
-    readonly property var kindColors: {
-        "jam": "#e53935",
-        "slow": "#fb8c00",
-        "closure": "#b71c1c",
-        "roadworks": "#fdd835",
-        "hazard": "#ffb300"
+    // Same colors as the traffic on the map (Map.qml).
+    readonly property var levelColors: {
+        "low": "#fdd835",
+        "medium": "#fb8c00",
+        "high": "#e53935",
+        "closure": "#b71c1c"
     }
+    readonly property var trafficKinds: ["jam", "slow", "closure", "roadworks", "hazard"]
 
     Column {
         id: column
@@ -62,8 +63,12 @@ Rectangle {
             Rectangle {
                 id: dot
                 anchors.verticalCenter: parent.verticalCenter
-                color: block.warning && block.kindColors[block.warning.kind] ?
-                           block.kindColors[block.warning.kind] : styler.themeSecondaryColor
+                color: {
+                    var w = block.warning;
+                    if (!w || block.trafficKinds.indexOf(w.kind) < 0) return styler.themeSecondaryColor;
+                    return block.levelColors[w.kind === "closure" ? "closure" : w.severity] ||
+                            styler.themeSecondaryColor;
+                }
                 height: width
                 radius: width / 2
                 width: styler.themeFontSizeSmall

@@ -63,8 +63,38 @@ CONF_DEFAULTS = {
     "route_type": "fastest",
     "traffic": 1,
     "type": "car",
+    "warn_closure": 1,
+    "warn_ferry": 1,
+    "warn_lez": 1,
+    "warn_roadworks": 1,
+    "warn_toll": 1,
+    "warn_traffic": 1,
+    "warn_tunnel": 1,
+    "warn_unpaved": 1,
+    "warn_vignette": 1,
     "windingness": "normal",
 }
+
+# Warning kind -> the type it is switched off with in the settings (as the
+# TomTom Locus addon groups them).
+WARNING_TYPES = {
+    "jam": "traffic",
+    "slow": "traffic",
+    "hazard": "traffic",
+    "roadworks": "roadworks",
+    "closure": "closure",
+    "toll": "toll",
+    "vignette": "vignette",
+    "lez": "lez",
+    "ferry": "ferry",
+    "tunnel": "tunnel",
+    "unpaved": "unpaved",
+}
+
+def warning_shown(kind):
+    """Return whether warnings of `kind` are switched on in the settings."""
+    key = "warn_" + WARNING_TYPES.get(kind, kind)
+    return bool(poor.conf.routers.tomtom.get(key, 1))
 
 # TomTom travelMode -> Pure Maps mode (selects map style, voice, rerouting rules).
 MODE = {
@@ -87,8 +117,8 @@ SAME_ROUNDABOUT_MAX_M = 40
 
 # Sections requested with every route. TRAFFIC feeds the jam warnings and
 # detours, the others only the route warnings.
-SECTION_TYPES = ("traffic", "tollRoad", "tollVignette", "ferry", "unpaved",
-                 "lowEmissionZone")
+SECTION_TYPES = ("traffic", "tollRoad", "tollVignette", "ferry", "tunnel",
+                 "unpaved", "lowEmissionZone")
 
 URL = ("https://api.tomtom.com/routing/1/calculateRoute/{locations}/json"
        "?key={key}"
@@ -527,32 +557,72 @@ def warning_kind(section):
     return {"TOLL_ROAD": "toll",
             "TOLL_VIGNETTE": "vignette",
             "FERRY": "ferry",
+            "TUNNEL": "tunnel",
             "UNPAVED": "unpaved",
             "LOW_EMISSION_ZONE": "lez"}.get(t, None)
+
+def warning_severity(kind, section, length):
+    """Return "low", "medium" or "high", as the TomTom Locus addon rates it."""
+    minutes = delay_minutes(section)
+    if kind == "closure": return "high"
+    if kind == "roadworks": return "medium" if minutes >= 5 else "low"
+    if kind in ("jam", "slow"):
+        if minutes >= 10: return "high"
+        if minutes >= 3 or int(section.get("magnitudeOfDelay", 0) or 0) == 3: return "medium"
+        return "low"
+    # Locus's car profiles: tunnels under 100 m low, longer ones medium.
+    if kind == "tunnel": return "medium" if length >= 100 else "low"
+    return "low"
 
 def build_warnings(sections, X, Y):
     """Return route warnings for TomTom route sections.
 
-    Each warning has its kind, its start and end as point index and as
-    distance from the route start, the delay for traffic and a line for
-    drawing it on the map.
+    Each warning has its kind and severity, its start and end as point
+    index and as distance from the route start, the delay for traffic and
+    a line for drawing it on the map. The rules follow the TomTom Locus
+    addon (RouteWarnings.kt).
     """
     if not X: return []
     D = cumulative_distance(X, Y)
     n = len(X)
+    sections = [poor.AttrDict(s) for s in sections]
+    # Austrian motorways come as TOLL_ROAD and TOLL_VIGNETTE over the same
+    # points (Kufstein - Brenner); the vignette says more, so a toll road
+    # inside one is dropped.
+    vignettes = [s for s in sections if s.get("sectionType") == "TOLL_VIGNETTE"]
     warnings = []
-    for s in sections:
-        s = poor.AttrDict(s)
+    for s in sorted(sections, key=lambda s: int(s.get("startPointIndex", 0) or 0)):
         kind = warning_kind(s)
         if kind is None: continue
         start = min(max(int(s.get("startPointIndex", 0) or 0), 0), n - 1)
         end = min(max(int(s.get("endPointIndex", 0) or 0), 0), n - 1)
         if end < start: continue
+        if s.get("sectionType") == "TRAFFIC":
+            print("TomTom router: traffic section {} mag={} delay={}s tec={} km {:.1f}-{:.1f}".format(
+                s.get("simpleCategory") or "?", s.get("magnitudeOfDelay", 0),
+                s.get("delayInSeconds", 0),
+                "/".join(str(c) for c in cause_codes(s)) or "-",
+                D[start] / 1000, D[end] / 1000))
+        if kind == "toll" and any(
+                int(v.get("startPointIndex", 0) or 0) <= start and
+                end <= int(v.get("endPointIndex", 0) or 0) for v in vignettes):
+            continue
+        length = D[end] - D[start]
+        if kind == "tunnel" and length < 50: continue
+        if kind == "lez":
+            # A zone is a point at its entry: one covering a whole city would
+            # otherwise sit under every jam inside it. A route starting inside
+            # a zone gets no warning for it.
+            if start == 0: continue
+            end = start
         step = max(1, (end - start) // WARNING_MAX_POINTS)
         idx = list(range(start, end + 1, step))
         if idx[-1] != end: idx.append(end)
         warnings.append(dict(
             kind=kind,
+            # Hidden warnings are kept: detours still look at hidden jams.
+            hidden=not warning_shown(kind),
+            severity=warning_severity(kind, s, length),
             start=start,
             end=end,
             start_m=D[start],
@@ -566,26 +636,39 @@ def build_warnings(sections, X, Y):
     warnings.sort(key=lambda w: w["start_m"])
     return warnings
 
+# Countries TomTom reports vignette roads for, by ISO 3166 alpha-3 code.
+COUNTRIES = {
+    "AUT": "Austria",
+    "BGR": "Bulgaria",
+    "CHE": "Switzerland",
+    "CZE": "Czechia",
+    "HUN": "Hungary",
+    "MDA": "Moldova",
+    "ROU": "Romania",
+    "SVK": "Slovakia",
+    "SVN": "Slovenia",
+}
+
 def warning_text(w, lang=None):
-    """Short description of a warning, e.g. "Jam, 8 min"."""
+    """Short description of a warning, e.g. "Traffic jam (Accident), +8 min"."""
     t = (lambda x: __(x, lang)) if lang else _
     kind = w["kind"]
+    minutes = (int(w.get("delay", 0) or 0) + 30) // 60
+    delay = ", +" + t("{:d} min").format(minutes) if minutes > 0 else ""
     if kind in ("jam", "slow"):
         text = t("Traffic jam") if kind == "jam" else t("Slow traffic")
         if w.get("cause"): text += " ({})".format(t(w["cause"]))
-        if w.get("delay", 0) >= 60:
-            text += ", +" + format_time(w["delay"])
-        return text
+        return text + delay
     if kind == "closure": return t("Road closed")
-    if kind == "roadworks":
-        if w.get("delay", 0) >= 60:
-            return t("Roadworks") + ", +" + format_time(w["delay"])
-        return t("Roadworks")
+    if kind == "roadworks": return t(w.get("cause") or "Roadworks") + delay
     if kind == "hazard": return t(w.get("cause") or "Hazard")
     if kind == "toll": return t("Toll road")
     if kind == "vignette":
-        return t("Vignette required") + (" ({})".format(w["country"]) if w.get("country") else "")
+        code = w.get("country") or ""
+        country = t(COUNTRIES[code]) if code in COUNTRIES else (code or "?")
+        return t("Vignette required ({country})").format(country=country)
     if kind == "ferry": return t("Ferry")
+    if kind == "tunnel": return t("Tunnel")
     if kind == "unpaved": return t("Unpaved road")
     if kind == "lez": return t("Low emission zone")
     return kind
@@ -753,10 +836,15 @@ def traffic_status(x, y, heading=None):
     # stays shown until it is passed.
     ahead = [w for w in current["warnings"]
              if w["end_m"] > pos and (w["start_m"] > pos or w["kind"] in TRAFFIC_KINDS)]
-    for w in ahead[:3]:
+    # The bar shows the first one: traffic ahead matters more than the
+    # nearest tunnel or toll road.
+    shown = sorted((w for w in ahead if not w.get("hidden")),
+                   key=lambda w: (w["kind"] not in TRAFFIC_KINDS, w["start_m"]))
+    for w in shown[:3]:
         dist = max(0, w["start_m"] - pos)
         status["ahead"].append(dict(
             kind=w["kind"],
+            severity=w["severity"],
             text=warning_text(w),
             dist=format_distance(dist, short=True) if dist > 0 else "",
             inside=dist <= 0))
@@ -764,7 +852,7 @@ def traffic_status(x, y, heading=None):
     for w in ahead:
         dist = w["start_m"] - pos
         if dist > ANNOUNCE_M: break
-        if w["kind"] not in ("jam", "closure") or dist < 0: continue
+        if w["kind"] not in ("jam", "closure") or dist < 0 or w.get("hidden"): continue
         key = jam_key(w)
         if key in trip["announced"]: continue
         trip["announced"].add(key)

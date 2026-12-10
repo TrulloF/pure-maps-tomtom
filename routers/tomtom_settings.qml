@@ -299,4 +299,127 @@ FormLayoutPL {
         }
         onCurrentIndexChanged: app.conf.set("routers.tomtom.detour_max_extra", maxExtraComboBox.keys[maxExtraComboBox.currentIndex])
     }
+
+    SectionHeaderPL {
+        text: app.tr("Route warnings")
+        visible: full
+    }
+
+    LabelPL {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        color: styler.themeHighlightColor
+        font.pixelSize: styler.themeFontSizeSmall
+        text: app.tr("Shown in the warning bar and on the map while navigating. Changes apply from the next route or traffic update.")
+        visible: full
+        wrapMode: Text.WordWrap
+    }
+
+    TextSwitchPL {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        text: app.tr("Traffic jams")
+        visible: full
+        Component.onCompleted: checked = app.conf.get("routers.tomtom.warn_traffic")
+        onCheckedChanged: {
+            if (!visible) return;
+            app.conf.set("routers.tomtom.warn_traffic", checked ? 1 : 0);
+        }
+    }
+
+    TextSwitchPL {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        text: app.tr("Roadworks")
+        visible: full
+        Component.onCompleted: checked = app.conf.get("routers.tomtom.warn_roadworks")
+        onCheckedChanged: {
+            if (!visible) return;
+            app.conf.set("routers.tomtom.warn_roadworks", checked ? 1 : 0);
+        }
+    }
+
+    TextSwitchPL {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        text: app.tr("Closures")
+        visible: full
+        Component.onCompleted: checked = app.conf.get("routers.tomtom.warn_closure")
+        onCheckedChanged: {
+            if (!visible) return;
+            app.conf.set("routers.tomtom.warn_closure", checked ? 1 : 0);
+        }
+    }
+
+    TextSwitchPL {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        text: app.tr("Toll roads")
+        visible: full
+        Component.onCompleted: checked = app.conf.get("routers.tomtom.warn_toll")
+        onCheckedChanged: {
+            if (!visible) return;
+            app.conf.set("routers.tomtom.warn_toll", checked ? 1 : 0);
+        }
+    }
+
+    TextSwitchPL {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        text: app.tr("Vignette roads")
+        visible: full
+        Component.onCompleted: checked = app.conf.get("routers.tomtom.warn_vignette")
+        onCheckedChanged: {
+            if (!visible) return;
+            app.conf.set("routers.tomtom.warn_vignette", checked ? 1 : 0);
+        }
+    }
+
+    TextSwitchPL {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        text: app.tr("Low emission zones")
+        visible: full
+        Component.onCompleted: checked = app.conf.get("routers.tomtom.warn_lez")
+        onCheckedChanged: {
+            if (!visible) return;
+            app.conf.set("routers.tomtom.warn_lez", checked ? 1 : 0);
+        }
+    }
+
+    TextSwitchPL {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        text: app.tr("Ferries")
+        visible: full
+        Component.onCompleted: checked = app.conf.get("routers.tomtom.warn_ferry")
+        onCheckedChanged: {
+            if (!visible) return;
+            app.conf.set("routers.tomtom.warn_ferry", checked ? 1 : 0);
+        }
+    }
+
+    TextSwitchPL {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        text: app.tr("Tunnels")
+        visible: full
+        Component.onCompleted: checked = app.conf.get("routers.tomtom.warn_tunnel")
+        onCheckedChanged: {
+            if (!visible) return;
+            app.conf.set("routers.tomtom.warn_tunnel", checked ? 1 : 0);
+        }
+    }
+
+    TextSwitchPL {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        text: app.tr("Unpaved roads")
+        visible: full
+        Component.onCompleted: checked = app.conf.get("routers.tomtom.warn_unpaved")
+        onCheckedChanged: {
+            if (!visible) return;
+            app.conf.set("routers.tomtom.warn_unpaved", checked ? 1 : 0);
+        }
+    }
 }

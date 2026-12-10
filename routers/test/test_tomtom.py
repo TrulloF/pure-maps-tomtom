@@ -291,3 +291,99 @@ class TestWarningKinds(poor.test.TestCase):
         assert self.kind(self.traffic(delayInSeconds=60)) == "slow"
         assert self.kind(self.traffic(delayInSeconds=200)) == "jam"
         assert self.kind(self.traffic(delayInSeconds=60, magnitudeOfDelay=3)) == "jam"
+
+
+class TestWarningRules(poor.test.TestCase):
+    """Rules ported from the TomTom Locus addon's RouteWarnings.kt."""
+
+    def setup_method(self, method):
+        self.provider = poor.Router("tomtom")._provider
+        # points ~1.1 km apart along a meridian
+        self.X = [11.0] * 12
+        self.Y = [48.0 + i * 0.01 for i in range(12)]
+
+    def build(self, *sections):
+        return self.provider.build_warnings(list(sections), self.X, self.Y)
+
+    def test_toll_road_inside_vignette_dropped(self):
+        w = self.build(dict(sectionType="TOLL_ROAD", startPointIndex=2, endPointIndex=5),
+                       dict(sectionType="TOLL_VIGNETTE", startPointIndex=1, endPointIndex=8,
+                            countryCode="AUT"),
+                       dict(sectionType="TOLL_ROAD", startPointIndex=9, endPointIndex=11))
+        assert [(x["kind"], x["start"]) for x in w] == [("vignette", 1), ("toll", 9)]
+        assert self.provider.warning_text(w[0]) == "Vignette required (Austria)"
+
+    def test_low_emission_zone_is_point_at_entry(self):
+        w = self.build(dict(sectionType="LOW_EMISSION_ZONE", startPointIndex=0, endPointIndex=3),
+                       dict(sectionType="LOW_EMISSION_ZONE", startPointIndex=6, endPointIndex=9))
+        assert [(x["start"], x["end"]) for x in w] == [(6, 6)]
+
+    def test_tunnels(self):
+        short = self.provider.build_warnings(
+            [dict(sectionType="TUNNEL", startPointIndex=0, endPointIndex=1)],
+            [11.0, 11.0], [48.0, 48.0003])            # ~33 m
+        assert short == []
+        w = self.build(dict(sectionType="TUNNEL", startPointIndex=2, endPointIndex=3))
+        assert w[0]["kind"] == "tunnel" and w[0]["severity"] == "medium"
+
+    def test_severity(self):
+        def sev(**kw):
+            d = dict(sectionType="TRAFFIC", simpleCategory="JAM", startPointIndex=1,
+                     endPointIndex=2, magnitudeOfDelay=0, delayInSeconds=0)
+            d.update(kw)
+            return self.build(d)[0]["severity"]
+        assert sev(delayInSeconds=60) == "low"
+        assert sev(delayInSeconds=180) == "medium"
+        assert sev(delayInSeconds=60, magnitudeOfDelay=3) == "medium"
+        assert sev(delayInSeconds=600) == "high"
+        assert sev(simpleCategory="ROAD_WORK", delayInSeconds=200) == "low"
+        assert sev(simpleCategory="ROAD_WORK", delayInSeconds=300) == "medium"
+        assert sev(simpleCategory="ROAD_CLOSURE", magnitudeOfDelay=4) == "high"
+
+    def test_texts(self):
+        w = self.build(dict(sectionType="TRAFFIC", simpleCategory="ROAD_WORK",
+                            startPointIndex=1, endPointIndex=2, delayInSeconds=45,
+                            tec=dict(causes=[dict(mainCauseCode=5)])))
+        # cause wins over "Roadworks", delay shown from 30 s
+        assert self.provider.warning_text(w[0]) == "Road blocked, +1 min"
+
+    def test_bar_shows_traffic_before_nearer_tunnel(self):
+        route = dict(x=self.X, y=self.Y, maneuvers=[], locations=[], location_indexes=[],
+                     warnings=self.build(
+                         dict(sectionType="TUNNEL", startPointIndex=2, endPointIndex=3),
+                         dict(sectionType="TRAFFIC", simpleCategory="JAM", startPointIndex=8,
+                              endPointIndex=9, delayInSeconds=300)))
+        self.provider.reset_trip()
+        poor.conf.set("routers.tomtom.detours", 0)
+        assert self.provider.track_route(route)
+        status = self.provider.traffic_status(11.0, 48.0)
+        assert [a["kind"] for a in status["ahead"]] == ["jam", "tunnel"]
+
+
+class TestHiddenWarnings(TestTraffic):
+    """Warning types switched off in the settings."""
+
+    def teardown_method(self, method):
+        TestTraffic.teardown_method(self, method)
+        poor.conf.set("routers.tomtom.warn_traffic", 1)
+        poor.conf.set("routers.tomtom.warn_toll", 1)
+
+    def test_hidden_toll_not_shown(self):
+        poor.conf.set("routers.tomtom.warn_toll", 0)
+        route = self.start()
+        toll = [w for w in route["warnings"] if w["kind"] == "toll"][0]
+        assert toll["hidden"]
+        status = self.router.call("traffic_status", 11.0, 48.07, 0)
+        assert status["ahead"] == []
+
+    def test_hidden_jam_not_shown_or_spoken_but_detoured(self):
+        poor.conf.set("routers.tomtom.warn_traffic", 0)
+        self.start()
+        self.answer = far_route([TOLL], travel_time=1380, jam=False)
+        # 3.3 km before the jam: no jam shown, but the detour is offered
+        status = self.router.call("traffic_status", 11.0, 48.0, 0)
+        assert [a["kind"] for a in status["ahead"]] == ["toll"]
+        assert status["offer"] is not None
+        # 1.1 km before it: not announced
+        status = self.router.call("traffic_status", 11.0, 48.02, 0)
+        assert "announce" not in status

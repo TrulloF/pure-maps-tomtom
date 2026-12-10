@@ -3270,9 +3270,6 @@ msgstr "Unbefestigte Straße"
 msgid "Very high"
 msgstr "Sehr hoch"
 
-msgid "Vignette required"
-msgstr "Vignettenpflicht"
-
 msgid "While navigating, offer a detour around a jam ahead when it costs little extra time."
 msgstr "Während der Navigation eine Umfahrung für einen Stau voraus anbieten, wenn sie nur wenig länger dauert."
 
@@ -3296,3 +3293,61 @@ msgstr "{jam} in {distance}: keine Umfahrung gefunden"
 
 msgid "Register at <a href=\"https://developer.tomtom.com\">https://developer.tomtom.com</a> and create your own API key"
 msgstr "Registriere Dich auf <a href=\"https://developer.tomtom.com\">https://developer.tomtom.com</a> und erstelle Deinen eigenen API Schlüssel"
+
+#, python-brace-format
+msgid "Vignette required ({country})"
+msgstr "Vignette nötig ({country})"
+
+msgid "Tunnel"
+msgstr "Tunnel"
+
+msgid "Austria"
+msgstr "Österreich"
+
+msgid "Bulgaria"
+msgstr "Bulgarien"
+
+msgid "Switzerland"
+msgstr "Schweiz"
+
+msgid "Czechia"
+msgstr "Tschechien"
+
+msgid "Hungary"
+msgstr "Ungarn"
+
+msgid "Moldova"
+msgstr "Moldau"
+
+msgid "Romania"
+msgstr "Rumänien"
+
+msgid "Slovakia"
+msgstr "Slowakei"
+
+msgid "Slovenia"
+msgstr "Slowenien"
+
+msgid "Route warnings"
+msgstr "Warnungen"
+
+msgid "Shown in the warning bar and on the map while navigating. Changes apply from the next route or traffic update."
+msgstr "Erscheinen während der Navigation in der Warnleiste und auf der Karte. Änderungen gelten ab der nächsten Routen- oder Verkehrsaktualisierung."
+
+msgid "Closures"
+msgstr "Sperrungen"
+
+msgid "Toll roads"
+msgstr "Mautstraßen"
+
+msgid "Vignette roads"
+msgstr "Vignettenstraßen"
+
+msgid "Low emission zones"
+msgstr "Umweltzonen"
+
+msgid "Tunnels"
+msgstr "Tunnel"
+
+msgid "Unpaved roads"
+msgstr "Unbefestigte Straßen"

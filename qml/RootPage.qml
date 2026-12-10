@@ -53,6 +53,7 @@ PageEmptyPL {
     ScaleBar { id: scaleBar }
     SpeedLimit { id: speedLimit }
     StreetName { id: streetName }
+    TrafficWarningBlock { id: trafficWarning }
     ZoomLevel { id: zoomLevel }
 
     Item {

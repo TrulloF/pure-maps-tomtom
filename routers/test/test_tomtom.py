@@ -121,3 +121,173 @@ class TestModule(poor.test.TestCase):
 
 def route_x(route, i):
     return route["x"][i]
+
+
+# A trip along a straight line, points ~1.1 km apart, with a jam caused by
+# an accident 3.3-5.6 km ahead and a toll road at the end.
+def far_point(i):
+    return dict(latitude=48.0 + i * 0.01, longitude=11.0)
+
+def far_route(sections, travel_time=1200, jam=True):
+    n = 12
+    return dict(routes=[dict(
+        summary=dict(lengthInMeters=12000, travelTimeInSeconds=travel_time,
+                     trafficDelayInSeconds=600 if jam else 0),
+        legs=[dict(points=[far_point(i) for i in range(n)])],
+        sections=sections,
+        guidance=dict(instructions=[
+            dict(pointIndex=0, maneuver="DEPART", routeOffsetInMeters=0,
+                 travelTimeInSeconds=0, message="Leave"),
+            dict(pointIndex=n-1, maneuver="ARRIVE", routeOffsetInMeters=12000,
+                 travelTimeInSeconds=travel_time, message="Arrive"),
+        ]))])
+
+JAM = dict(sectionType="TRAFFIC", startPointIndex=3, endPointIndex=5,
+           simpleCategory="JAM", magnitudeOfDelay=3, delayInSeconds=600,
+           tec=dict(causes=[dict(mainCauseCode=2)]))
+TOLL = dict(sectionType="TOLL_ROAD", startPointIndex=9, endPointIndex=11)
+FAR_LOCATIONS = [(11.0, 48.0), (11.0, 48.11)]
+
+
+class TestTraffic(poor.test.TestCase):
+
+    def setup_method(self, method):
+        self.router = poor.Router("tomtom")
+        self.provider = self.router._provider
+        self.provider.reset_trip()
+        self.requests = []
+        self.answer = None
+        def request(full_url, rectangles=None):
+            self.requests.append((full_url, rectangles))
+            return poor.AttrDict(self.answer)
+        self._request = self.provider.request
+        self.provider.request = request
+        poor.conf.set("routers.tomtom.detours", 1)
+        poor.conf.set("routers.tomtom.detour_min_delay", 5)
+        poor.conf.set("routers.tomtom.detour_max_extra", 10)
+        poor.conf.set("routers.tomtom.traffic", 1)
+        poor.conf.set("routers.tomtom.type", "car")
+
+    def teardown_method(self, method):
+        self.provider.request = self._request
+
+    def start(self):
+        """Plan the trip and start following it, as the navigator does."""
+        self.answer = far_route([JAM, TOLL])
+        route = self.router.route(FAR_LOCATIONS)
+        assert self.router.call("track_route", route)
+        return route
+
+    def test_warnings(self):
+        route = self.start()
+        kinds = [(w["kind"], w["start"], w["end"]) for w in route["warnings"]]
+        assert kinds == [("jam", 3, 5), ("toll", 9, 11)]
+        jam = route["warnings"][0]
+        assert jam["delay"] == 600
+        assert jam["cause"] == "Accident"
+        assert jam["line"][0] == [11.0, 48.03]
+
+    def test_status_ahead_and_detour_offer(self):
+        self.start()
+        # The detour avoids the jam and takes 3 min longer than staying.
+        self.answer = far_route([TOLL], travel_time=1380, jam=False)
+        status = self.router.call("traffic_status", 11.0, 48.0, 0)
+        assert status["ahead"][0]["kind"] == "jam"
+        assert status["ahead"][0]["text"] == "Traffic jam (Accident), +10 min"
+        assert not status["ahead"][0]["inside"]
+        # Detour requested once, around the jam, from the current position.
+        assert len(self.requests) == 2
+        url, rects = self.requests[1]
+        assert "/48.000000,11.000000:48.110000,11.000000/" in url
+        assert "vehicleHeading=0" in url
+        assert rects and rects[0]["southWestCorner"]["latitude"] < 48.03
+        assert status["offer"]["text"].endswith("detour +3 min")
+        # The same jam is not looked at again.
+        status = self.router.call("traffic_status", 11.0, 48.0, 0)
+        assert len(self.requests) == 2
+        assert status["offer"]["id"] == 1
+
+    def test_accept_detour_keeps_avoiding_jam(self):
+        self.start()
+        self.answer = far_route([TOLL], travel_time=1380, jam=False)
+        status = self.router.call("traffic_status", 11.0, 48.0, 0)
+        route = self.router.call("detour_accept", status["offer"]["id"])
+        assert route and route["x"]
+        assert self.router.call("detour_accept", status["offer"]["id"]) is None
+        # Traffic updates while navigating keep avoiding the jam...
+        self.router.route(FAR_LOCATIONS, dict(heading=10, voicePrompt=True))
+        assert self.requests[-1][1]
+        # ...until the user plans a new trip.
+        self.router.route(FAR_LOCATIONS)
+        assert not self.requests[-1][1]
+
+    def test_detour_too_long_is_advice_only(self):
+        self.start()
+        self.answer = far_route([TOLL], travel_time=1200 + 15*60, jam=False)
+        status = self.router.call("traffic_status", 11.0, 48.0, 0)
+        assert status["offer"] is None
+        assert "staying is faster" in status["advice"]
+
+    def test_no_detour_when_jam_stays(self):
+        self.start()
+        self.answer = far_route([JAM, TOLL], travel_time=1260)
+        status = self.router.call("traffic_status", 11.0, 48.0, 0)
+        assert status["offer"] is None
+        assert "no detour found" in status["advice"]
+
+    def test_announce_close_jam_once(self):
+        self.start()
+        poor.conf.set("routers.tomtom.detours", 0)
+        # 1.1 km before the jam
+        status = self.router.call("traffic_status", 11.0, 48.02, 0)
+        assert "Traffic jam" in status["announce"]
+        status = self.router.call("traffic_status", 11.0, 48.0201, 0)
+        assert "announce" not in status
+
+    def test_toll_road_not_shown_while_on_it(self):
+        self.start()
+        status = self.router.call("traffic_status", 11.0, 48.07, 0)
+        assert [a["kind"] for a in status["ahead"]] == ["toll"]
+        status = self.router.call("traffic_status", 11.0, 48.10, 0)
+        assert status["ahead"] == []
+
+    def test_off_route(self):
+        self.start()
+        status = self.router.call("traffic_status", 12.0, 48.0, 0)
+        assert status["ahead"] == []
+
+    def test_unknown_call(self):
+        assert self.router.call("no_such_function") is None
+
+
+class TestWarningKinds(poor.test.TestCase):
+
+    def setup_method(self, method):
+        self.kind = poor.Router("tomtom")._provider.warning_kind
+
+    def traffic(self, **kw):
+        d = dict(sectionType="TRAFFIC", simpleCategory="JAM",
+                 magnitudeOfDelay=0, delayInSeconds=0)
+        d.update(kw)
+        return poor.AttrDict(d)
+
+    def test_roadworks_with_indefinite_delay_is_no_closure(self):
+        # Seen on the J2 (2026-12-10) and on the A9: passable roadworks
+        # with magnitude 4 ("undefined") and no delay.
+        roadworks = dict(magnitudeOfDelay=4, tec=dict(causes=[dict(mainCauseCode=3)]))
+        assert self.kind(self.traffic(**roadworks)) == "roadworks"
+        assert self.kind(self.traffic(simpleCategory="ROAD_WORK", magnitudeOfDelay=4)) == "roadworks"
+
+    def test_closure_only_by_category(self):
+        assert self.kind(self.traffic(simpleCategory="ROAD_CLOSURE", magnitudeOfDelay=4)) == "closure"
+        assert self.kind(self.traffic(magnitudeOfDelay=4, delayInSeconds=600)) == "jam"
+
+    def test_hazard_without_delay_is_no_jam(self):
+        # 16 km of "object on the road" without delay on the A72.
+        hazard = self.traffic(tec=dict(causes=[dict(mainCauseCode=10)]))
+        assert self.kind(hazard) == "hazard"
+
+    def test_jam_by_delay(self):
+        assert self.kind(self.traffic(delayInSeconds=60)) == "slow"
+        assert self.kind(self.traffic(delayInSeconds=200)) == "jam"
+        assert self.kind(self.traffic(delayInSeconds=60, magnitudeOfDelay=3)) == "jam"

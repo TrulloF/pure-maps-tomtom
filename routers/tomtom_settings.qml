@@ -252,4 +252,51 @@ FormLayoutPL {
             app.conf.set("routers.tomtom.max_speed", key);
         }
     }
+
+    SectionHeaderPL {
+        text: app.tr("Traffic jams")
+        visible: full && (typeComboBox.current_key == "car" || typeComboBox.current_key == "truck" || typeComboBox.current_key == "motorcycle")
+    }
+
+    TextSwitchPL {
+        id: detourSwitch
+        anchors.left: parent.left
+        anchors.right: parent.right
+        description: app.tr("While navigating, offer a detour around a jam ahead when it costs little extra time.")
+        text: app.tr("Offer detours")
+        visible: full && (typeComboBox.current_key == "car" || typeComboBox.current_key == "truck" || typeComboBox.current_key == "motorcycle")
+        Component.onCompleted: checked = app.conf.get("routers.tomtom.detours")
+        onCheckedChanged: {
+            if (!visible) return;
+            app.conf.set("routers.tomtom.detours", checked ? 1 : 0);
+        }
+    }
+
+    ComboBoxPL {
+        id: minDelayComboBox
+        description: app.tr("Smallest delay of a jam for a detour to be looked for.")
+        label: app.tr("Jam delay")
+        model: [ app.tr("%1 min", 2), app.tr("%1 min", 3), app.tr("%1 min", 5), app.tr("%1 min", 10), app.tr("%1 min", 15) ]
+        visible: full && detourSwitch.checked && (typeComboBox.current_key == "car" || typeComboBox.current_key == "truck" || typeComboBox.current_key == "motorcycle")
+        property var keys: [ 2, 3, 5, 10, 15 ]
+        Component.onCompleted: {
+            var index = minDelayComboBox.keys.indexOf(app.conf.get("routers.tomtom.detour_min_delay"));
+            minDelayComboBox.currentIndex = index > -1 ? index : 0;
+        }
+        onCurrentIndexChanged: app.conf.set("routers.tomtom.detour_min_delay", minDelayComboBox.keys[minDelayComboBox.currentIndex])
+    }
+
+    ComboBoxPL {
+        id: maxExtraComboBox
+        description: app.tr("Most extra trip time a detour may take compared to staying in the jam.")
+        label: app.tr("Detour extra time")
+        model: [ app.tr("%1 min", 2), app.tr("%1 min", 5), app.tr("%1 min", 10), app.tr("%1 min", 15), app.tr("%1 min", 20), app.tr("%1 min", 30) ]
+        visible: full && detourSwitch.checked && (typeComboBox.current_key == "car" || typeComboBox.current_key == "truck" || typeComboBox.current_key == "motorcycle")
+        property var keys: [ 2, 5, 10, 15, 20, 30 ]
+        Component.onCompleted: {
+            var index = maxExtraComboBox.keys.indexOf(app.conf.get("routers.tomtom.detour_max_extra"));
+            maxExtraComboBox.currentIndex = index > -1 ? index : 0;
+        }
+        onCurrentIndexChanged: app.conf.set("routers.tomtom.detour_max_extra", maxExtraComboBox.keys[maxExtraComboBox.currentIndex])
+    }
 }

@@ -67,7 +67,13 @@ Item {
     property alias  totalDist: navigatorBase.totalDist
     property alias  totalTime: navigatorBase.totalTime
     property alias  totalTimeInTraffic: navigatorBase.totalTimeInTraffic
+    // Status of route warnings and detour offers from routers providing
+    // them (see traffic_status in routers/tomtom.py), null if none.
+    property var    trafficStatus: null
+    property bool   trafficStatusBusy: false
     property alias  transportMode: navigatorBase.mode
+    // Route warnings (jams, closures, tolls...) of the current route.
+    property var    warnings: []
 
     NavigatorBase {
         id: navigatorBase
@@ -186,14 +192,52 @@ Item {
         onPositionUpdated: navigatorBase.updatePosition()
     }
 
+    Timer {
+        // Ask the router for the warnings ahead and detour offers.
+        id: trafficStatusTimer
+        interval: 5000
+        repeat: true
+        running: navigatorBase.running && navigator.warnings.length > 0
+        triggeredOnStart: true
+        onTriggered: navigator.updateTrafficStatus()
+        onRunningChanged: if (!running) navigator.trafficStatus = null
+    }
+
     Component.onCompleted: {
         loadRoute();
+    }
+
+    function acceptDetour() {
+        // Switch to the offered detour around a jam.
+        if (!trafficStatus || !trafficStatus.offer) return;
+        var id = trafficStatus.offer.id;
+        py.call("poor.app.router.call", ["detour_accept", id], function(route) {
+            if (!route || !route.x || route.x.length === 0) {
+                app.notification.flash(app.tr("Detour no longer available"), "traffic");
+                return;
+            }
+            setRoute(route);
+            app.notification.flash(app.tr("Detour around the jam"), "traffic");
+            navigatorBase.prompt("std:new route found");
+        });
+        trafficStatus = null;
     }
 
     function clearRoute() {
         navigatorBase.clearRoute();
         provider = "";
+        trafficStatus = null;
+        warnings = [];
         saveRoute({});
+    }
+
+    function declineDetour() {
+        // Stay on the route with the jam.
+        if (!trafficStatus || !trafficStatus.offer) return;
+        py.call("poor.app.router.call", ["detour_decline", trafficStatus.offer.id], null);
+        var s = trafficStatus;
+        s.offer = null;
+        trafficStatus = s;
     }
 
     function findRoute(locations, options, traffic) {
@@ -342,7 +386,29 @@ Item {
         // Set new route
         navigatorBase.setRoute(route);
         provider = route.provider;
+        warnings = route.warnings || [];
+        trafficStatus = null;
+        if (warnings.length > 0)
+            py.call("poor.app.router.call", ["track_route", route], null);
         saveRoute(route);
+    }
+
+    function updateTrafficStatus() {
+        if (trafficStatusBusy || !gps.coordinateValid) return;
+        trafficStatusBusy = true;
+        var p = app.getPosition();
+        var heading = gps.directionValid ? gps.direction : null;
+        py.call("poor.app.router.call", ["traffic_status", p[0], p[1], heading], function(status) {
+            trafficStatusBusy = false;
+            if (!navigatorBase.running) return;
+            trafficStatus = status || null;
+            if (!status) return;
+            if (status.advice) app.notification.flash(status.advice, "traffic", 15);
+            if (status.announce && app.conf.voiceNavigation) {
+                voice.prepare(status.announce, false);
+                voice.play(status.announce);
+            }
+        });
     }
 
 }

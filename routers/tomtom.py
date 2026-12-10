@@ -22,13 +22,15 @@ https://developer.tomtom.com/routing-api/documentation/tomtom-maps/calculate-rou
 """
 
 import copy
+import json
 import math
 import re
+import time
 import urllib.parse
 
 import poor
-from poor.i18n import __
-from poor.util import calculate_distance, format_distance
+from poor.i18n import _, __
+from poor.util import calculate_distance, format_distance, format_time
 
 # Languages TomTom offers guidance in (same list as tomtom_settings.qml).
 LANGUAGES = ("ar", "af-ZA", "bg-BG", "zh-TW", "cs-CZ", "da-DK", "nl-NL", "en-GB",
@@ -53,6 +55,9 @@ CONF_DEFAULTS = {
     "avoid_toll": 0,
     "avoid_tunnel": 0,
     "avoid_unpaved": 0,
+    "detours": 1,
+    "detour_max_extra": 10,
+    "detour_min_delay": 5,
     "language": default_language(),
     "max_speed": 0,
     "route_type": "fastest",
@@ -80,10 +85,15 @@ THRILLING_MAX_KM = 900.0
 # same circle and are merged. Distinct roundabouts are always farther apart.
 SAME_ROUNDABOUT_MAX_M = 40
 
+# Sections requested with every route. TRAFFIC feeds the jam warnings and
+# detours, the others only the route warnings.
+SECTION_TYPES = ("traffic", "tollRoad", "tollVignette", "ferry", "unpaved",
+                 "lowEmissionZone")
+
 URL = ("https://api.tomtom.com/routing/1/calculateRoute/{locations}/json"
        "?key={key}"
        "&instructionsType=tagged"
-       "&sectionType=traffic"
+       + "".join("&sectionType=" + t for t in SECTION_TYPES) +
        "&travelMode={travel_mode}"
        "&routeType={route_type}"
        "&traffic={traffic}"
@@ -143,11 +153,8 @@ def effective_route_type(requested, travel_mode, loc):
             return "fastest"
     return requested
 
-def route(locations, params):
-    """Find route and return its properties as a dictionary."""
-    loc = list(map(prepare_endpoint, locations))
-    if len(loc) < 2: return None
-    conf = poor.conf.routers.tomtom
+def build_url(loc, conf, heading=None):
+    """Return the request URL without heading, and with it."""
     travel_mode = conf.type
     use_traffic = bool(conf.traffic) and travel_mode in TRAFFIC_MODES
     route_type = effective_route_type(conf.route_type, travel_mode, loc)
@@ -172,19 +179,40 @@ def route(locations, params):
         url += "&avoid=" + a
     if travel_mode in TRAFFIC_MODES and conf.max_speed and int(conf.max_speed) > 0:
         url += "&vehicleMaxSpeed={:d}".format(int(conf.max_speed))
-    # The heading only matters (and is only given) when rerouting from the
-    # current position; it must not become part of the cache key.
-    heading = normalize_heading(params.get("heading", None))
     full_url = url
+    heading = normalize_heading(heading)
     if heading is not None:
         full_url += "&vehicleHeading={:d}".format(heading)
+    return url, full_url, use_traffic
+
+def request(full_url, rectangles=None):
+    """Request a route, as POST when areas have to be avoided."""
+    if not rectangles:
+        return poor.AttrDict(poor.http.get_json(full_url))
+    body = json.dumps(dict(avoidAreas=dict(rectangles=rectangles)))
+    return poor.AttrDict(poor.http.post_json(
+        full_url, body, headers={"Content-Type": "application/json"}))
+
+def route(locations, params):
+    """Find route and return its properties as a dictionary."""
+    loc = list(map(prepare_endpoint, locations))
+    if len(loc) < 2: return None
+    conf = poor.conf.routers.tomtom
+    # Pure Maps passes a heading (and a voice prompt flag) only when
+    # rerouting during navigation. A route asked for by the user starts a
+    # new trip: forget the jams avoided and the detours offered.
+    rerouting = "heading" in params or "voicePrompt" in params
+    if not rerouting:
+        reset_trip()
+    url, full_url, use_traffic = build_url(loc, conf, params.get("heading", None))
+    avoid = trip["avoid"] if rerouting else []
     # Live traffic changes the answer, so never serve such a route from cache.
-    if not use_traffic:
+    if not use_traffic and not avoid:
         with poor.util.silent(KeyError):
             return copy.deepcopy(cache[url])
-    result = poor.AttrDict(poor.http.get_json(full_url))
-    route = parse_result(result, locations, MODE.get(travel_mode, "car"), conf.language, use_traffic)
-    if route and route["x"] and not use_traffic:
+    result = request(full_url, avoid)
+    route = parse_result(result, locations, MODE.get(conf.type, "car"), conf.language, use_traffic)
+    if route and route["x"] and not use_traffic and not avoid:
         cache[url] = copy.deepcopy(route)
     return route
 
@@ -218,7 +246,8 @@ def parse_result(result, locations, mode, language, use_traffic):
                  location_indexes=location_indexes,
                  maneuvers=maneuvers,
                  mode=mode,
-                 language=lang)
+                 language=lang,
+                 warnings=build_warnings(r.get("sections") or [], X, Y))
     if use_traffic:
         # Always set, even when 0: its presence is what makes Pure Maps
         # re-request the route periodically while navigating, so jams that
@@ -432,3 +461,390 @@ def action_for(instr, lang=None):
         return "roundabout", __("Enter the roundabout", lang)
     print("TomTom router: unmapped maneuver {!r} (type {!r})".format(man, itype))
     return "continue", __("Continue", lang)
+
+
+# ── Route warnings ───────────────────────────────────────────────────────────
+
+# TPEG2-TEC main cause codes TomTom attaches to traffic sections, as
+# labelled by the TomTom Locus addon.
+CAUSES = {
+    2: "Accident",
+    3: "Roadworks",
+    5: "Road blocked",
+    6: "Slippery road",
+    7: "Aquaplaning",
+    9: "Hazard",
+    10: "Object on the road",
+    11: "Animals on the road",
+    12: "People on the road",
+    13: "Broken-down vehicle",
+    14: "Wrong-way driver",
+    15: "Rescue work",
+    26: "Slow vehicle",
+}
+
+# Warnings caused by traffic, as opposed to properties of the road.
+TRAFFIC_KINDS = ("jam", "slow", "closure", "roadworks", "hazard")
+
+# Most points kept per warning for drawing it on the map.
+WARNING_MAX_POINTS = 200
+
+def cumulative_distance(X, Y):
+    """Return the distance in meters from the start to each point."""
+    D = [0.0]
+    for i in range(1, len(X)):
+        D.append(D[-1] + calculate_distance(X[i-1], Y[i-1], X[i], Y[i]))
+    return D
+
+def delay_minutes(section):
+    return (int(section.get("delayInSeconds", 0) or 0) + 30) // 60
+
+def cause_codes(section):
+    tec = section.get("tec") or {}
+    return [c.get("mainCauseCode", 0) for c in tec.get("causes") or []]
+
+def section_cause(section):
+    for code in cause_codes(section):
+        if code in CAUSES: return CAUSES[code]
+    return None
+
+def warning_kind(section):
+    """Return the warning kind for a TomTom section, or None to skip it."""
+    t = section.get("sectionType", "")
+    if t == "TRAFFIC":
+        # magnitudeOfDelay 4 is "undefined": TomTom sends it for closures and
+        # for long-term roadworks alike (A9 Halle - Munich, mostly without
+        # delay), so only the category says closure.
+        category = section.get("simpleCategory", "")
+        minutes = delay_minutes(section)
+        if category == "ROAD_CLOSURE": return "closure"
+        if category == "ROAD_WORK" or 3 in cause_codes(section): return "roadworks"
+        # A hazard without delay is no jam (16 km of "object on the road"
+        # on the A72 without delay).
+        if minutes == 0 and section_cause(section): return "hazard"
+        if minutes >= 3 or int(section.get("magnitudeOfDelay", 0) or 0) == 3: return "jam"
+        return "slow"
+    return {"TOLL_ROAD": "toll",
+            "TOLL_VIGNETTE": "vignette",
+            "FERRY": "ferry",
+            "UNPAVED": "unpaved",
+            "LOW_EMISSION_ZONE": "lez"}.get(t, None)
+
+def build_warnings(sections, X, Y):
+    """Return route warnings for TomTom route sections.
+
+    Each warning has its kind, its start and end as point index and as
+    distance from the route start, the delay for traffic and a line for
+    drawing it on the map.
+    """
+    if not X: return []
+    D = cumulative_distance(X, Y)
+    n = len(X)
+    warnings = []
+    for s in sections:
+        s = poor.AttrDict(s)
+        kind = warning_kind(s)
+        if kind is None: continue
+        start = min(max(int(s.get("startPointIndex", 0) or 0), 0), n - 1)
+        end = min(max(int(s.get("endPointIndex", 0) or 0), 0), n - 1)
+        if end < start: continue
+        step = max(1, (end - start) // WARNING_MAX_POINTS)
+        idx = list(range(start, end + 1, step))
+        if idx[-1] != end: idx.append(end)
+        warnings.append(dict(
+            kind=kind,
+            start=start,
+            end=end,
+            start_m=D[start],
+            end_m=D[end],
+            delay=int(s.get("delayInSeconds", 0) or 0),
+            magnitude=int(s.get("magnitudeOfDelay", 0) or 0),
+            category=s.get("simpleCategory", None),
+            cause=section_cause(s),
+            country=s.get("countryCode", None),
+            line=[[X[i], Y[i]] for i in idx]))
+    warnings.sort(key=lambda w: w["start_m"])
+    return warnings
+
+def warning_text(w, lang=None):
+    """Short description of a warning, e.g. "Jam, 8 min"."""
+    t = (lambda x: __(x, lang)) if lang else _
+    kind = w["kind"]
+    if kind in ("jam", "slow"):
+        text = t("Traffic jam") if kind == "jam" else t("Slow traffic")
+        if w.get("cause"): text += " ({})".format(t(w["cause"]))
+        if w.get("delay", 0) >= 60:
+            text += ", +" + format_time(w["delay"])
+        return text
+    if kind == "closure": return t("Road closed")
+    if kind == "roadworks":
+        if w.get("delay", 0) >= 60:
+            return t("Roadworks") + ", +" + format_time(w["delay"])
+        return t("Roadworks")
+    if kind == "hazard": return t(w.get("cause") or "Hazard")
+    if kind == "toll": return t("Toll road")
+    if kind == "vignette":
+        return t("Vignette required") + (" ({})".format(w["country"]) if w.get("country") else "")
+    if kind == "ferry": return t("Ferry")
+    if kind == "unpaved": return t("Unpaved road")
+    if kind == "lez": return t("Low emission zone")
+    return kind
+
+
+# ── Trip state: position along the route, detours ───────────────────────────
+
+# Jams worth a detour must start at least this far ahead, to leave room to
+# leave the road before them.
+DETOUR_MIN_AHEAD_M = 1500
+
+# An offered detour starts at the position where it was computed; after this
+# long it is withdrawn and computed afresh if still worthwhile.
+DETOUR_OFFER_TIMEOUT_S = 180
+
+# Announce jams and closures once when this close.
+ANNOUNCE_M = 2000
+
+# Padding around a jam for the avoid rectangle, in degrees (~200 m).
+AVOID_PAD_DEG = 0.002
+
+# TomTom accepts at most 10 avoid rectangles.
+AVOID_MAX = 10
+
+# Length of jam covered by one avoid rectangle.
+AVOID_PIECE_M = 3000
+
+# Position farther than this from the route counts as off the route.
+OFF_ROUTE_M = 300
+
+trip = {}   # survives route updates of one trip (see reset_trip)
+current = {}  # the route being navigated (see track_route)
+
+def reset_trip():
+    """Forget everything about the previous trip."""
+    trip.clear()
+    trip.update(avoid=[], evaluated={}, announced=set(), advised=set(),
+                offer=None, offer_count=0)
+    current.clear()
+
+reset_trip()
+
+def track_route(route):
+    """Start following `route`, as set in the navigator.
+
+    Called by the navigator whenever a TomTom route is set: the first
+    route, traffic updates, reroutes and accepted detours, also when a
+    saved route is restored after a restart.
+    """
+    current.clear()
+    if not route or not route.get("x"): return False
+    X = list(route["x"])
+    Y = list(route["y"])
+    D = cumulative_distance(X, Y)
+    current.update(
+        X=X, Y=Y, D=D,
+        T=time_profile(X, Y, D, route.get("maneuvers") or []),
+        warnings=route.get("warnings") or [],
+        locations=route.get("locations") or [],
+        location_indexes=route.get("location_indexes") or [],
+        language=route.get("language", None),
+        index=0)
+    return True
+
+def time_profile(X, Y, D, maneuvers):
+    """Return the expected time in seconds from the start to each point.
+
+    Maneuvers sit on route points and carry the time to the next maneuver;
+    in between, time is interpolated by distance.
+    """
+    n = len(X)
+    marks = []  # (point index, seconds from start)
+    j, t = 0, 0.0
+    for m in maneuvers:
+        x, y = m.get("x"), m.get("y")
+        k = j
+        while k < n and not (X[k] == x and Y[k] == y):
+            k += 1
+        if k < n:
+            j = k
+            marks.append((j, t))
+        t += float(m.get("duration", 0) or 0)
+    if not marks or marks[0][0] != 0: marks.insert(0, (0, 0.0))
+    if marks[-1][0] != n - 1: marks.append((n - 1, max(t, marks[-1][1])))
+    T = [0.0] * n
+    for (i0, t0), (i1, t1) in zip(marks, marks[1:]):
+        span = D[i1] - D[i0]
+        for i in range(i0, i1 + 1):
+            T[i] = t0 + (t1 - t0) * ((D[i] - D[i0]) / span if span > 0 else 0)
+    return T
+
+def locate(x, y):
+    """Return the index of the route point nearest to (x, y), or None."""
+    X, Y = current["X"], current["Y"]
+    n = len(X)
+    cos = math.cos(math.radians(y))
+    def dist2(i):
+        dx = (X[i] - x) * cos
+        dy = Y[i] - y
+        return dx*dx + dy*dy
+    def best(lo, hi):
+        i = min(range(lo, hi), key=dist2)
+        return i, math.sqrt(dist2(i)) * 111320
+    i0 = current["index"]
+    i, d = best(max(0, i0 - 20), min(n, i0 + 400))
+    if d > 100:
+        i, d = best(0, n)
+    if d > OFF_ROUTE_M: return None
+    current["index"] = i
+    return i
+
+def jam_key(w):
+    """Identify a jam across route updates: the jam's head barely moves."""
+    x, y = w["line"][-1]
+    return "{:.2f},{:.2f}".format(x, y)
+
+def worth_detour(w, conf):
+    if w["kind"] == "closure": return True
+    return (w["kind"] in ("jam", "roadworks") and
+            w["delay"] >= 60 * int(conf.detour_min_delay))
+
+def rectangle(points):
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    return dict(
+        southWestCorner=dict(latitude=min(ys) - AVOID_PAD_DEG, longitude=min(xs) - AVOID_PAD_DEG),
+        northEastCorner=dict(latitude=max(ys) + AVOID_PAD_DEG, longitude=max(xs) + AVOID_PAD_DEG))
+
+def jam_rectangles(jams, room):
+    """Return at most `room` rectangles covering `jams`, nearest first.
+
+    A long jam gets several rectangles along its line: one box around a
+    20 km jam would also cover the roads a detour needs.
+    """
+    rects = []
+    for w in jams:
+        if len(rects) >= room: break
+        line = w["line"]
+        pieces = max(1, min(room - len(rects),
+                            math.ceil((w["end_m"] - w["start_m"]) / AVOID_PIECE_M)))
+        size = math.ceil(len(line) / pieces)
+        for k in range(0, len(line), size):
+            rects.append(rectangle(line[max(0, k-1):k+size]))
+    return rects[:room]
+
+def traffic_status(x, y, heading=None):
+    """Return the warnings ahead and any detour offer for the position.
+
+    Called by the navigator every few seconds while navigating. Returns a
+    dictionary with `ahead` (the next warnings with their distance), and
+    optionally `announce` (text to speak), `advice` (text to show once)
+    and `offer` (a detour offer with `id` and `text`).
+    """
+    if not current: return None
+    i = locate(x, y)
+    status = dict(ahead=[], offer=None)
+    offer = trip["offer"]
+    if offer and time.time() - offer["created"] > DETOUR_OFFER_TIMEOUT_S:
+        trip["offer"] = offer = None
+    if offer: status["offer"] = dict(id=offer["id"], text=offer["text"])
+    if i is None: return status
+    pos = current["D"][i]
+    lang = current["language"]
+    # Once on a toll road or the like, saying so all along is noise; traffic
+    # stays shown until it is passed.
+    ahead = [w for w in current["warnings"]
+             if w["end_m"] > pos and (w["start_m"] > pos or w["kind"] in TRAFFIC_KINDS)]
+    for w in ahead[:3]:
+        dist = max(0, w["start_m"] - pos)
+        status["ahead"].append(dict(
+            kind=w["kind"],
+            text=warning_text(w),
+            dist=format_distance(dist, short=True) if dist > 0 else "",
+            inside=dist <= 0))
+    # Speak each jam and closure once, when getting close.
+    for w in ahead:
+        dist = w["start_m"] - pos
+        if dist > ANNOUNCE_M: break
+        if w["kind"] not in ("jam", "closure") or dist < 0: continue
+        key = jam_key(w)
+        if key in trip["announced"]: continue
+        trip["announced"].add(key)
+        status["announce"] = __("In {distance}: {warning}", lang).format(
+            distance=format_distance(max(dist, 100), short=False, lang=lang),
+            warning=warning_text(w, lang))
+        break
+    conf = poor.conf.routers.tomtom
+    if conf.detours and not trip["offer"]:
+        check_detour(i, x, y, heading, ahead, conf, status)
+    return status
+
+def check_detour(i, x, y, heading, ahead, conf, status):
+    """Look for a detour around the next jam ahead, once per jam."""
+    pos = current["D"][i]
+    jams = [w for w in ahead
+            if worth_detour(w, conf) and w["start_m"] - pos >= DETOUR_MIN_AHEAD_M]
+    if not jams: return
+    w = jams[0]
+    key = jam_key(w)
+    seen = trip["evaluated"].get(key, None)
+    # Look again only if the jam got markedly worse since.
+    if seen is not None and w["delay"] < seen + 300: return
+    trip["evaluated"][key] = w["delay"]
+    dist = w["start_m"] - pos
+    rects = trip["avoid"][:AVOID_MAX]
+    rects = rects + jam_rectangles(jams, AVOID_MAX - len(rects))
+    # Locations still ahead: the destination and waypoints not passed yet.
+    locs = [(x, y)]
+    for k, li in enumerate(current["location_indexes"]):
+        if k > 0 and (li < 0 or li > i):
+            locs.append(current["locations"][k])
+    if len(locs) < 2: return
+    loc = list(map(prepare_endpoint, locs))
+    try:
+        url, full_url, use_traffic = build_url(loc, conf, heading)
+        result = request(full_url, rects)
+        detour = parse_result(result, locs, MODE.get(conf.type, "car"),
+                              conf.language, use_traffic)
+    except Exception as error:
+        print("TomTom router: detour request failed:", error)
+        return
+    if not detour or not detour.get("x"): return
+    summary = (result.get("routes") or [{}])[0].get("summary") or {}
+    detour_time = float(summary.get("travelTimeInSeconds", 0) or 0)
+    remaining = current["T"][-1] - current["T"][i]
+    extra = detour_time - remaining
+    jam = warning_text(w)
+    where = format_distance(dist, short=True)
+    still_in_jam = any(jam_key(d) == key for d in detour["warnings"])
+    if still_in_jam:
+        advise(key, _("{jam} in {distance}: no detour found").format(jam=jam, distance=where), status)
+        return
+    if extra > 60 * int(conf.detour_max_extra):
+        advise(key, _("{jam} in {distance}: detour +{extra}, staying is faster").format(
+            jam=jam, distance=where, extra=format_time(extra)), status)
+        return
+    trip["offer_count"] += 1
+    text = _("{jam} in {distance}: detour +{extra}").format(
+        jam=jam, distance=where, extra=format_time(max(0, extra)))
+    trip["offer"] = dict(id=trip["offer_count"], text=text, route=detour,
+                         rects=rects, created=time.time())
+    status["offer"] = dict(id=trip["offer_count"], text=text)
+
+def advise(key, text, status):
+    if key in trip["advised"]: return
+    trip["advised"].add(key)
+    status["advice"] = text
+
+def detour_accept(offer_id):
+    """Take the offered detour: return its route and keep avoiding the jam."""
+    offer = trip["offer"]
+    if not offer or offer["id"] != offer_id: return None
+    trip["offer"] = None
+    trip["avoid"] = offer["rects"]
+    return offer["route"]
+
+def detour_decline(offer_id):
+    """Stay on the route; the jam is offered again only if it gets worse."""
+    offer = trip["offer"]
+    if offer and offer["id"] == offer_id:
+        trip["offer"] = None
+    return True

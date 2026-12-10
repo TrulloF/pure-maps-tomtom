@@ -68,6 +68,22 @@ class Router:
         """Return a list of attribution dictionaries."""
         return [{"text": k, "url": v} for k, v in self._attribution.items()]
 
+    def call(self, name, *args):
+        """Call the router's own function `name` with `args`.
+
+        For features only some routers offer, such as traffic warnings and
+        detours. Return ``None`` if the router has no such function or it
+        fails.
+        """
+        function = getattr(self._provider, name, None)
+        if not callable(function): return None
+        try:
+            return function(*args)
+        except Exception:
+            print("Router call {} failed:".format(name), file=sys.stderr)
+            traceback.print_exc()
+            return None
+
     @property
     def can_reroute(self):
         """Return whether the router allows rerouting."""

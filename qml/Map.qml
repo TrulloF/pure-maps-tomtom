@@ -115,6 +115,7 @@ MapboxMap {
         readonly property string poisSelected:    "pure-layer-pois-selected"
         readonly property string route:           "pure-layer-route"
         readonly property string routeOutline:    "pure-layer-route-outline"
+        readonly property string traffic:         "pure-layer-traffic-"
     }
 
     readonly property var sources: QtObject {
@@ -124,6 +125,16 @@ MapboxMap {
         readonly property string poisBookmarked: "pure-source-pois-bookmarked"
         readonly property string poisSelected:   "pure-source-pois-selected"
         readonly property string route:          "pure-source-route"
+        readonly property string traffic:        "pure-source-traffic"
+    }
+
+    // Colors of route warnings drawn on the route line, by kind.
+    readonly property var trafficColors: {
+        "slow": "#fb8c00",
+        "roadworks": "#fdd835",
+        "hazard": "#ffb300",
+        "jam": "#e53935",
+        "closure": "#b71c1c"
     }
 
     Behavior on bearing {
@@ -286,6 +297,7 @@ MapboxMap {
             updateManeuvers();
         }
         onLocationsChanged: updateLocations()
+        onWarningsChanged: updateTraffic()
     }
 
     Connections {
@@ -322,6 +334,7 @@ MapboxMap {
         map.updateRoute();
         map.updateManeuvers();
         map.updateLocations();
+        map.updateTraffic();
         map.setMode();
     }
 
@@ -406,6 +419,14 @@ MapboxMap {
         map.setPaintProperty(map.layers.routeOutline, "line-gap-width", 16 * map.mapToQtPixelRatio);
         map.setPaintProperty(map.layers.routeOutline, "line-opacity", 1 - (1-styler.routeOpacity)/2);
         map.setPaintProperty(map.layers.routeOutline, "line-width", 4 * map.mapToQtPixelRatio);
+        // Configure layers for traffic on the route.
+        for (var kind in map.trafficColors) {
+            map.setLayoutProperty(map.layers.traffic + kind, "line-cap", "round");
+            map.setLayoutProperty(map.layers.traffic + kind, "line-join", "round");
+            map.setPaintProperty(map.layers.traffic + kind, "line-color", map.trafficColors[kind]);
+            // as wide as the route line, so that it is recolored where traffic is
+            map.setPaintProperty(map.layers.traffic + kind, "line-width", 16 * map.mapToQtPixelRatio);
+        }
         // Configure layer for active maneuver markers.
         map.setPaintProperty(map.layers.maneuvers, "circle-color", styler.maneuver);
         map.setPaintProperty(map.layers.maneuvers, "circle-pitch-alignment", "map");
@@ -474,6 +495,12 @@ MapboxMap {
         map.addLayer(map.layers.poisBookmarked, {"type": "symbol", "source": map.sources.poisBookmarked});
         map.addLayer(map.layers.route, {"type": "line", "source": map.sources.route}, map.firstRouteLayer);
         map.addLayer(map.layers.routeOutline, {"type": "line", "source": map.sources.route}, map.firstLabelLayer);
+        for (var kind in map.trafficColors)
+            map.addLayer(map.layers.traffic + kind, {
+                             "type": "line",
+                             "source": map.sources.traffic,
+                             "filter": ["==", "kind", kind],
+                         }, map.firstLabelLayer);
         map.addLayer(map.layers.maneuvers, {
                          "type": "circle",
                          "source": map.sources.maneuvers,
@@ -508,6 +535,8 @@ MapboxMap {
         map.addSourcePoints(map.sources.pois, []);
         map.addSourcePoints(map.sources.poisBookmarked, []);
         map.addSourceLine(map.sources.route, []);
+        map.updateSource(map.sources.traffic,
+                         { "type": "geojson", "data": { "type": "FeatureCollection", "features": [] } });
         //map.addSourcePoints(map.sources.locations, []);
         map.addSourcePoints(map.sources.maneuvers, []);
     }
@@ -706,6 +735,21 @@ MapboxMap {
         }
         map.updateSourcePoints(map.sources.pois, regCoor, regName);
         map.updateSourcePoints(map.sources.poisBookmarked, bookmarkedCoor, bookmarkedName);
+    }
+
+    function updateTraffic() {
+        // Draw jams, closures and roadworks on the route line.
+        var features = [];
+        var warnings = app.navigator ? app.navigator.warnings : [];
+        for (var i = 0; i < warnings.length; i++) {
+            var w = warnings[i];
+            if (!map.trafficColors[w.kind] || !w.line || w.line.length < 2) continue;
+            features.push({ "type": "Feature",
+                            "properties": { "kind": w.kind },
+                            "geometry": { "type": "LineString", "coordinates": w.line } });
+        }
+        map.updateSource(map.sources.traffic,
+                         { "type": "geojson", "data": { "type": "FeatureCollection", "features": features } });
     }
 
     function updateRoute() {

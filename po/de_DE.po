@@ -3126,3 +3126,173 @@ msgstr "Wegberechnung mit OpenStreetMap-Daten"
 #: ⁨standard input⁩:20
 msgid "Routing by Valhalla based on OpenStreetMap data"
 msgstr "Navigation mit Valhalla basierend auf OpenStreetMap-Daten"
+
+#, qt-format
+msgid "%1 in %2"
+msgstr "%1 in %2"
+
+msgid "Accident"
+msgstr "Unfall"
+
+msgid "Animals on the road"
+msgstr "Tiere auf der Fahrbahn"
+
+msgid "Aquaplaning"
+msgstr "Aquaplaning"
+
+msgid "Avoid low emission zones"
+msgstr "Umweltzonen vermeiden"
+
+msgid "Broken-down vehicle"
+msgstr "Liegengebliebenes Fahrzeug"
+
+msgid "Detour"
+msgstr "Umfahren"
+
+msgid "Detour around the jam"
+msgstr "Stau wird umfahren"
+
+msgid "Detour extra time"
+msgstr "Mehrzeit der Umfahrung"
+
+msgid "Detour no longer available"
+msgstr "Umfahrung nicht mehr verfügbar"
+
+msgid "Eco"
+msgstr "Sparsam"
+
+msgid "Fastest"
+msgstr "Schnellste"
+
+msgid "Ferry"
+msgstr "Fähre"
+
+msgid "Hazard"
+msgstr "Gefahr"
+
+msgid "High"
+msgstr "Hoch"
+
+msgid "Hungarian"
+msgstr "Ungarisch"
+
+#, python-brace-format
+msgid "In {distance}: {warning}"
+msgstr "In {distance}: {warning}"
+
+msgid "Jam delay"
+msgstr "Stauverzögerung"
+
+msgid "Low emission zone"
+msgstr "Umweltzone"
+
+msgid "Malay"
+msgstr "Malaiisch"
+
+msgid "Most extra trip time a detour may take compared to staying in the jam."
+msgstr "So viel länger darf die Fahrt mit Umfahrung höchstens dauern als im Stau."
+
+msgid "No limit"
+msgstr "Keine Begrenzung"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Object on the road"
+msgstr "Gegenstand auf der Fahrbahn"
+
+msgid "Offer detours"
+msgstr "Umfahrungen anbieten"
+
+msgid "People on the road"
+msgstr "Personen auf der Fahrbahn"
+
+msgid "Rescue work"
+msgstr "Bergungsarbeiten"
+
+msgid "Road blocked"
+msgstr "Straße blockiert"
+
+msgid "Road closed"
+msgstr "Straße gesperrt"
+
+msgid "Roadworks"
+msgstr "Baustelle"
+
+msgid "Route type"
+msgstr "Routentyp"
+
+msgid "Shortest"
+msgstr "Kürzeste"
+
+msgid "Slippery road"
+msgstr "Glätte"
+
+msgid "Slovenian"
+msgstr "Slowenisch"
+
+msgid "Slow traffic"
+msgstr "Stockender Verkehr"
+
+msgid "Slow vehicle"
+msgstr "Langsames Fahrzeug"
+
+msgid "Smallest delay of a jam for a detour to be looked for."
+msgstr "Ab dieser Verzögerung durch einen Stau wird nach einer Umfahrung gesucht."
+
+msgid "Stay"
+msgstr "Bleiben"
+
+msgid "Thrilling"
+msgstr "Kurvenreich"
+
+msgid "Toll road"
+msgstr "Mautstraße"
+
+msgid "TomTom API key"
+msgstr "TomTom API-Key"
+
+msgid "Top speed"
+msgstr "Höchstgeschwindigkeit"
+
+msgid "Traffic jam"
+msgstr "Stau"
+
+msgid "Traffic jams"
+msgstr "Staus"
+
+msgid "Truck"
+msgstr "Lkw"
+
+msgid "Unpaved road"
+msgstr "Unbefestigte Straße"
+
+msgid "Very high"
+msgstr "Sehr hoch"
+
+msgid "Vignette required"
+msgstr "Vignettenpflicht"
+
+msgid "While navigating, offer a detour around a jam ahead when it costs little extra time."
+msgstr "Während der Navigation eine Umfahrung für einen Stau voraus anbieten, wenn sie nur wenig länger dauert."
+
+msgid "Windingness"
+msgstr "Kurvigkeit"
+
+msgid "Wrong-way driver"
+msgstr "Falschfahrer"
+
+#, python-brace-format
+msgid "{jam} in {distance}: detour +{extra}"
+msgstr "{jam} in {distance}: Umfahrung +{extra}"
+
+#, python-brace-format
+msgid "{jam} in {distance}: detour +{extra}, staying is faster"
+msgstr "{jam} in {distance}: Umfahrung +{extra}, Bleiben ist schneller"
+
+#, python-brace-format
+msgid "{jam} in {distance}: no detour found"
+msgstr "{jam} in {distance}: keine Umfahrung gefunden"
+
+msgid "Register at <a href=\"https://developer.tomtom.com\">https://developer.tomtom.com</a> and create your own API key"
+msgstr "Registriere Dich auf <a href=\"https://developer.tomtom.com\">https://developer.tomtom.com</a> und erstelle Deinen eigenen API Schlüssel"

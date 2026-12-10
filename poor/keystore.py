@@ -52,6 +52,9 @@ KEYNAMES = [
     # https://docs.stadiamaps.com/
     "STADIAMAPS_KEY",
 
+    # https://developer.tomtom.com/
+    "TOMTOM_KEY",
+
     # https://osdatahub.os.uk/
     "OS_APIKEY"
 ]
@@ -63,6 +66,7 @@ HEADERS = {
     "MAPQUEST": HeaderDesc(_('Register at <a href="https://developer.mapquest.com">https://developer.mapquest.com</a> and create your own API key'), "MapQuest"),
     "OPENCAGE": HeaderDesc(_('Register at <a href="https://opencagedata.com">https://opencagedata.com</a> and create your own API key'), "OpenCage"),
     "STADIAMAPS": HeaderDesc(_('Register at <a href="https://stadiamaps.com">https://stadiamaps.com</a> and create your own API key'), "Stadia Maps"),
+    "TOMTOM": HeaderDesc(_('Register at <a href="https://developer.tomtom.com">https://developer.tomtom.com</a> and create your own API key'), "TomTom"),
     "HERE": HeaderDesc(_('Register at <a href="https://developer.here.com">https://developer.here.com</a> and create your own App API Key'), "HERE"),
     "OS": HeaderDesc(_('Register at <a href="https://osdatahub.os.uk/">https://osdatahub.os.uk</a> and create your own App API Key'), "Ordnance Survey")
 }
@@ -85,6 +89,9 @@ KEYDESC = {
 
     # https://docs.stadiamaps.com/
     "STADIAMAPS_KEY": _("Stadia Maps API key"),
+
+    # https://developer.tomtom.com/
+    "TOMTOM_KEY": _("TomTom API key"),
 
     # here.com
     "HERE_APIKEY": _("HERE API Key"),

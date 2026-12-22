@@ -7,6 +7,8 @@
 > - detour checks around jams while navigating;
 > - German translation of the new texts.
 >
+> For the released Pure Maps 3.5.1 from Sailfish OS Chum there is a ready patch with install script in `sfos-patch-3.5.1/` (also attached to the releases).
+>
 > You need your own free TomTom API key (Preferences → API keys). Not affiliated with TomTom. Licensed like Pure Maps under the GPL-3.0 (see `COPYING`). Everything below is the original README.
 
 [![Matrix](https://img.shields.io/badge/matrix.org-%23pure--maps-blue)](https://matrix.to/#/#pure-maps:matrix.org)

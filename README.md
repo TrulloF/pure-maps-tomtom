@@ -1,5 +1,14 @@
 # Pure Maps
 
+> **This is a fork** of [Pure Maps](https://github.com/rinigus/pure-maps) by Rinigus and contributors, branch `tomtom-router`. It adds a router that uses the [TomTom Routing API](https://developer.tomtom.com):
+>
+> - routes with live traffic, for car, bicycle and on foot;
+> - warnings for jams, closures, roadworks and other incidents on the route, switchable per type, shown on the map and announced during navigation;
+> - detour checks around jams while navigating;
+> - German translation of the new texts.
+>
+> You need your own free TomTom API key (Preferences → API keys). Not affiliated with TomTom. Licensed like Pure Maps under the GPL-3.0 (see `COPYING`). Everything below is the original README.
+
 [![Matrix](https://img.shields.io/badge/matrix.org-%23pure--maps-blue)](https://matrix.to/#/#pure-maps:matrix.org)
 [![Discussions](https://img.shields.io/badge/forum-GitHub-FB9200)](https://github.com/rinigus/pure-maps/discussions)
 

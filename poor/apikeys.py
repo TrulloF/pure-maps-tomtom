@@ -21,9 +21,9 @@ Keys = {
     # https://docs.stadiamaps.com/
     "STADIAMAPS_KEY": "",
 
-    # https://developer.tomtom.com/
-    "TOMTOM_KEY": "",
-
     # https://www.ordnancesurvey.co.uk
-    "OS_APIKEY": ""
+    "OS_APIKEY": "",
+
+    # https://developer.tomtom.com
+    "TOMTOM_KEY": ""
 }

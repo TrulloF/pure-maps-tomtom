@@ -1,13 +1,13 @@
 # Pure Maps
 
-> **This is a fork** of [Pure Maps](https://github.com/rinigus/pure-maps) by Rinigus and contributors, branch `tomtom-router`. It adds a router that uses the [TomTom Routing API](https://developer.tomtom.com):
+> **This is a fork** of [Pure Maps](https://github.com/rinigus/pure-maps) by Rinigus and contributors, branch `tomtom-router`. Pure Maps 4.0.0 brought its own TomTom maps, search and router (by Boris Solodki); this fork replaces that router with its own, which uses the [TomTom Routing API](https://developer.tomtom.com) too and adds:
 >
 > - routes with live traffic, for car, bicycle and on foot;
 > - warnings for jams, closures, roadworks and other incidents on the route, switchable per type, shown on the map and announced during navigation;
 > - detour checks around jams while navigating;
 > - German translation of the new texts.
 >
-> For the released Pure Maps 3.5.1 from Sailfish OS Chum there is a ready patch with install script in `sfos-patch-3.5.1/` (also attached to the releases).
+> For the released Pure Maps 4.0.0 from Sailfish OS Chum there is a ready patch with install script in `sfos-patch-4.0.0/` (also attached to the releases; the release `3.5.1-tomtom1` has the one for 3.5.1).
 >
 > You need your own free TomTom API key (Preferences → API keys). Not affiliated with TomTom. Licensed like Pure Maps under the GPL-3.0 (see `COPYING`). Everything below is the original README.
 
@@ -231,6 +231,15 @@ To add new platform, add new directory under `qml`, new Makefile
 target to set it, and implement all the required QML items. Take a
 look under other platforms for examples.
 
+## Use of generative AI
+
+Contributions produced with generative AI, such as large language models (LLMs), are accepted under the following guidelines:
+
+- A human contributor must take responsibility for the submission. AI tools must not be listed as authors or co-authors.
+- The contributor must read and understand all AI-generated content, agree with it, and be able to explain it.
+- All messages related to the submission, such as commit messages and PR descriptions, are expected to be written by a human. Assistance with spelling, grammar, text clarity, and translation is permitted and does not have to be disclosed.
+- For non-trivial AI-assisted changes, commit messages are expected to include an acknowledgment such as "Coded with the help of an LLM: model and version." Omit version if it is not known. This will help us trace the corresponding commits if needed.
+
 ## Building from Source
 
 To build PureMaps from source, please refer to the [Build.md](./Build.md) file.
@@ -243,6 +252,17 @@ Throughout QML, Python, and C++ code, all the same type items
 
 Its possible that some of the implemented code does not fully comply
 with the outlined order. Then it should be fixed eventually.
+
+
+### C++
+
+C++ code is formatted using clang-format and `.clang-format`. From the
+source root, run `tools/format-cpp` to format or `tools/format-cpp --check`
+to check the formatting. The script excludes `src/geoclue2`, `thirdparty`,
+and `attic`.
+
+VSCode and Qt Creator can use `.clang-format` as well. Make sure that the
+editor uses the same version of clang-format as `tools/format-cpp`.
 
 
 ### QML

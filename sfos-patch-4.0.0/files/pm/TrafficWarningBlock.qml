@@ -17,7 +17,7 @@
  */
 
 import QtQuick 2.0
-import "platform"
+import pm.platform 1.0
 
 // Next route warning ahead (jam, closure, toll...) and detour offers,
 // shown while navigating with a router that provides them.

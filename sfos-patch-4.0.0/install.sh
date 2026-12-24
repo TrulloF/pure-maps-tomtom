@@ -1,5 +1,6 @@
 #!/bin/sh
-# Adds the TomTom router to Pure Maps 3.5.1 from Sailfish OS Chum.
+# Replaces the TomTom router of Pure Maps 4.0.0 from Sailfish OS Chum with the
+# one of pure-maps-tomtom (route warnings, detours around jams).
 # Run as root:  sh install.sh
 # Changed files are saved to /usr/share/harbour-pure-maps/.tomtom-orig first;
 # uninstall.sh puts them back.
@@ -8,7 +9,12 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 D=/usr/share/harbour-pure-maps
 B=$D/.tomtom-orig
 VER=$(rpm -q --qf '%{VERSION}' harbour-pure-maps 2>/dev/null) || { echo "harbour-pure-maps is not installed"; exit 1; }
-[ "$VER" = "3.5.1" ] || { echo "made for harbour-pure-maps 3.5.1, found $VER: nothing changed"; exit 1; }
+[ "$VER" = "4.0.0" ] || { echo "made for harbour-pure-maps 4.0.0, found $VER: nothing changed"; exit 1; }
+# left behind by the patch for 3.5.1 (4.0.0 keeps its QML files in pm/)
+if [ -f "$D/qml/TrafficWarningBlock.qml" ] && ! rpm -qf "$D/qml/TrafficWarningBlock.qml" >/dev/null 2>&1; then
+    rm -f "$D/qml/TrafficWarningBlock.qml"
+    rmdir "$D/qml" 2>/dev/null || true
+fi
 cd "$HERE/files"
 FILES=$(find . -type f | sed 's|^\./||')
 # a reinstalled or updated package has its own files again: the backup is stale then

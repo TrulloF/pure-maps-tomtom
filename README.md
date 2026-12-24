@@ -5,6 +5,7 @@
 > - routes with live traffic, for car, bicycle and on foot;
 > - warnings for jams, closures, roadworks and other incidents on the route, switchable per type, shown on the map and announced during navigation;
 > - detour checks around jams while navigating;
+> - an optional log file of requests, answers and decisions, for looking at a drive afterwards;
 > - German translation of the new texts.
 >
 > For the released Pure Maps 4.0.0 from Sailfish OS Chum there is a ready patch with install script in `sfos-patch-4.0.0/` (also attached to the releases; the release `3.5.1-tomtom1` has the one for 3.5.1).

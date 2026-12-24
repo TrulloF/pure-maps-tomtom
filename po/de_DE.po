@@ -3351,3 +3351,21 @@ msgstr "Tunnel"
 
 msgid "Unpaved roads"
 msgstr "Unbefestigte Straßen"
+
+#: routers/tomtom_settings.qml
+msgid "Log file"
+msgstr "Logdatei"
+
+#: routers/tomtom_settings.qml
+msgid "Write a log file"
+msgstr "Logdatei schreiben"
+
+#: routers/tomtom_settings.qml
+msgid ""
+"Writes what the router asks TomTom, the answers and its decisions while "
+"navigating, for looking at a drive afterwards. Holds your positions; stays "
+"on the phone."
+msgstr ""
+"Schreibt beim Navigieren auf, was der Router TomTom fragt, die Antworten und "
+"seine Entscheidungen, um eine Fahrt hinterher anzusehen. Enthält deine "
+"Positionen; bleibt auf dem Telefon."

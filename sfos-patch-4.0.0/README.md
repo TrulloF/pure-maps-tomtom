@@ -10,6 +10,8 @@ Install (copy this folder to `~/pure-maps-tomtom` on the phone first):
 
 Then restart Pure Maps, enter your own free TomTom API key (https://developer.tomtom.com) in Preferences → API keys if you have not yet, and choose TomTom as router.
 
+For looking at a drive afterwards, switch on "Write a log file" at the end of the TomTom router settings. The log is `~/.local/share/io.github.rinigus/PureMaps/tomtom.log` (at 2 MB it moves to `tomtom.log.1`). It holds positions and routes, never the API key.
+
 Remove:
 
     devel-su sh ~/pure-maps-tomtom/uninstall.sh

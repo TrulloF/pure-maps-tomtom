@@ -387,3 +387,65 @@ class TestHiddenWarnings(TestTraffic):
         # 1.1 km before it: not announced
         status = self.router.call("traffic_status", 11.0, 48.02, 0)
         assert "announce" not in status
+
+
+class TestLog(poor.test.TestCase):
+
+    def setup_method(self, method):
+        import tempfile
+        self.router = poor.Router("tomtom")
+        self.provider = self.router._provider
+        self.dir = tempfile.mkdtemp()
+        self.saved = (self.provider.LOG_FILE, self.provider.request, poor.key.get,
+                      poor.conf.routers.tomtom.log)
+        self.provider.LOG_FILE = self.dir + "/tomtom.log"
+        self.provider.request = lambda url, rects=None: poor.AttrDict(RESPONSE)
+        poor.key.get = lambda name: "SECRET123"
+
+    def teardown_method(self, method):
+        import shutil
+        (self.provider.LOG_FILE, self.provider.request, poor.key.get,
+         poor.conf.routers.tomtom.log) = self.saved
+        shutil.rmtree(self.dir)
+
+    def read(self):
+        with open(self.provider.LOG_FILE, encoding="utf-8") as f:
+            return f.read()
+
+    def test_off_writes_nothing(self):
+        import os
+        poor.conf.routers.tomtom.log = 0
+        self.router.route(LOCATIONS)
+        assert not os.path.exists(self.provider.LOG_FILE)
+
+    def test_route_logged_without_key(self):
+        poor.conf.routers.tomtom.log = 1
+        route = self.router.route(LOCATIONS)
+        self.router.call("track_route", route)
+        text = self.read()
+        assert "new route" in text and "key=***" in text
+        assert "got 0.0 km" not in text and "got " in text
+        assert "navigating" in text
+        assert "SECRET123" not in text
+
+    def test_failed_request_logged_without_key(self):
+        poor.conf.routers.tomtom.log = 1
+        def fail(url, rects=None):
+            raise RuntimeError("HTTP 403 for " + url)
+        self.provider.request = fail
+        self.router.route(LOCATIONS)
+        text = self.read()
+        assert "request failed" in text
+        assert "SECRET123" not in text
+
+    def test_rotates(self):
+        poor.conf.routers.tomtom.log = 1
+        self.provider.LOG_MAX_BYTES, saved = 10, self.provider.LOG_MAX_BYTES
+        try:
+            self.provider.log("one")
+            self.provider.log("two")
+        finally:
+            self.provider.LOG_MAX_BYTES = saved
+        assert "two" in self.read()
+        with open(self.provider.LOG_FILE + ".1", encoding="utf-8") as f:
+            assert "one" in f.read()

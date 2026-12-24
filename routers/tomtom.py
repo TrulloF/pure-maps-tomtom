@@ -24,6 +24,7 @@ https://developer.tomtom.com/routing-api/documentation/tomtom-maps/calculate-rou
 import copy
 import json
 import math
+import os
 import re
 import time
 import urllib.parse
@@ -59,6 +60,7 @@ CONF_DEFAULTS = {
     "detour_max_extra": 10,
     "detour_min_delay": 5,
     "language": default_language(),
+    "log": 0,
     "max_speed": 0,
     "route_type": "fastest",
     "traffic": 1,
@@ -183,6 +185,50 @@ def effective_route_type(requested, travel_mode, loc):
             return "fastest"
     return requested
 
+# ── Log file ─────────────────────────────────────────────────────────────────
+
+# What the router asked, got and decided, for looking at a drive afterwards.
+# Off by default (it holds positions). Never contains the API key.
+LOG_FILE = os.path.join(poor.DATA_HOME_DIR, "tomtom.log")
+LOG_MAX_BYTES = 2 * 1024 * 1024  # then it becomes tomtom.log.1
+LOG_POSITION_S = 60              # position line while navigating
+
+def log_path():
+    """Return the log file's path, for the settings page."""
+    return LOG_FILE
+
+def log(message, *args):
+    """Print `message` and append it to the log file if that is on."""
+    if args: message = message.format(*args)
+    print("TomTom router:", message)
+    try:
+        if not poor.conf.routers.tomtom.log: return
+        os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+        if os.path.exists(LOG_FILE) and os.path.getsize(LOG_FILE) > LOG_MAX_BYTES:
+            os.replace(LOG_FILE, LOG_FILE + ".1")
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write("{} {}\n".format(time.strftime("%Y-%m-%d %H:%M:%S"), message))
+    except Exception as error:
+        print("TomTom router: cannot write the log file:", error)
+
+def redact(url):
+    """Return `url` without the API key."""
+    return re.sub(r"key=[^&]*", "key=***", url)
+
+def describe(route):
+    """Return a one-line summary of a parsed route for the log."""
+    if not route or not route.get("x"): return "no route"
+    D = cumulative_distance(route["x"], route["y"])
+    time_s = sum(float(m.get("duration", 0) or 0) for m in route.get("maneuvers") or [])
+    kinds = {}
+    for w in route.get("warnings") or []:
+        k = w["kind"] + ("(hidden)" if w.get("hidden") else "")
+        kinds[k] = kinds.get(k, 0) + 1
+    return "{:.1f} km, {} min, traffic delay {}, {} maneuvers, warnings: {}".format(
+        D[-1] / 1000, round(time_s / 60), route.get("traffic", "-"),
+        len(route.get("maneuvers") or []),
+        ", ".join("{} {}".format(n, k) for k, n in sorted(kinds.items())) or "none")
+
 def build_url(loc, conf, heading=None):
     """Return the request URL without heading, and with it."""
     travel_mode = conf.type
@@ -236,12 +282,24 @@ def route(locations, params):
         reset_trip()
     url, full_url, use_traffic = build_url(loc, conf, params.get("heading", None))
     avoid = trip["avoid"] if rerouting else []
+    log("{} {}, avoiding {} areas: {}", "reroute" if rerouting else "new route",
+        params.get("heading", ""), len(avoid), redact(full_url))
     # Live traffic changes the answer, so never serve such a route from cache.
     if not use_traffic and not avoid:
         with poor.util.silent(KeyError):
-            return copy.deepcopy(cache[url])
-    result = request(full_url, avoid)
+            route = copy.deepcopy(cache[url])
+            log("from cache: {}", describe(route))
+            return route
+    try:
+        result = request(full_url, avoid)
+    except Exception as error:
+        log("request failed: {}", redact(str(error)))
+        raise
     route = parse_result(result, locations, MODE.get(conf.type, "car"), conf.language, use_traffic)
+    if not route or not route.get("x"):
+        log("no route in the answer: {}", redact(json.dumps(result)[:500]))
+    else:
+        log("got {}", describe(route))
     if route and route["x"] and not use_traffic and not avoid:
         cache[url] = copy.deepcopy(route)
     return route
@@ -264,8 +322,7 @@ def parse_result(result, locations, mode, language, use_traffic):
     # One leg per pair of consecutive locations; anything else means TomTom
     # changed the waypoints and the indexes cannot be trusted.
     if len(location_indexes) != len(locations):
-        print("TomTom router: {} legs for {} locations".format(
-            len(location_indexes) - 1, len(locations)))
+        log("{} legs for {} locations", len(location_indexes) - 1, len(locations))
         location_indexes = [0] + [-1] * (len(locations) - 2) + [len(X) - 1]
     guidance = r.get("guidance") or {}
     instructions = guidance.get("instructions") or []
@@ -489,7 +546,7 @@ def action_for(instr, lang=None):
         return "ferry", __("Board the ferry", lang)
     if man in ROUNDABOUTS:
         return "roundabout", __("Enter the roundabout", lang)
-    print("TomTom router: unmapped maneuver {!r} (type {!r})".format(man, itype))
+    log("unmapped maneuver {!r} (type {!r})", man, itype)
     return "continue", __("Continue", lang)
 
 
@@ -598,11 +655,11 @@ def build_warnings(sections, X, Y):
         end = min(max(int(s.get("endPointIndex", 0) or 0), 0), n - 1)
         if end < start: continue
         if s.get("sectionType") == "TRAFFIC":
-            print("TomTom router: traffic section {} mag={} delay={}s tec={} km {:.1f}-{:.1f}".format(
+            log("traffic section {} mag={} delay={}s tec={} km {:.1f}-{:.1f}",
                 s.get("simpleCategory") or "?", s.get("magnitudeOfDelay", 0),
                 s.get("delayInSeconds", 0),
                 "/".join(str(c) for c in cause_codes(s)) or "-",
-                D[start] / 1000, D[end] / 1000))
+                D[start] / 1000, D[end] / 1000)
         if kind == "toll" and any(
                 int(v.get("startPointIndex", 0) or 0) <= start and
                 end <= int(v.get("endPointIndex", 0) or 0) for v in vignettes):
@@ -706,7 +763,7 @@ def reset_trip():
     """Forget everything about the previous trip."""
     trip.clear()
     trip.update(avoid=[], evaluated={}, announced=set(), advised=set(),
-                offer=None, offer_count=0)
+                offer=None, offer_count=0, logged_at=0, off_route=False, first=None)
     current.clear()
 
 reset_trip()
@@ -731,6 +788,11 @@ def track_route(route):
         location_indexes=route.get("location_indexes") or [],
         language=route.get("language", None),
         index=0)
+    log("navigating {}", describe(route))
+    for w in current["warnings"]:
+        log("  warning {} {}{} at {:.1f}-{:.1f} km, delay {} s", w["kind"], w["severity"],
+            " hidden" if w.get("hidden") else "", w["start_m"] / 1000, w["end_m"] / 1000,
+            w.get("delay", 0))
     return True
 
 def time_profile(X, Y, D, maneuvers):
@@ -829,8 +891,15 @@ def traffic_status(x, y, heading=None):
     if offer and time.time() - offer["created"] > DETOUR_OFFER_TIMEOUT_S:
         trip["offer"] = offer = None
     if offer: status["offer"] = dict(id=offer["id"], text=offer["text"])
+    if (i is None) != trip["off_route"]:
+        trip["off_route"] = i is None
+        log("{} at {:.5f},{:.5f}", "off the route" if i is None else "back on the route", y, x)
     if i is None: return status
     pos = current["D"][i]
+    if time.time() - trip["logged_at"] >= LOG_POSITION_S:
+        trip["logged_at"] = time.time()
+        log("position {:.5f},{:.5f} heading {}, {:.1f} of {:.1f} km", y, x, heading,
+            pos / 1000, current["D"][-1] / 1000)
     lang = current["language"]
     # Once on a toll road or the like, saying so all along is noise; traffic
     # stays shown until it is passed.
@@ -840,6 +909,11 @@ def traffic_status(x, y, heading=None):
     # nearest tunnel or toll road.
     shown = sorted((w for w in ahead if not w.get("hidden")),
                    key=lambda w: (w["kind"] not in TRAFFIC_KINDS, w["start_m"]))
+    first = shown[0]["kind"] + str(shown[0]["start_m"]) if shown else None
+    if first != trip["first"]:
+        trip["first"] = first
+        log("warning bar: {}", "{} in {:.1f} km".format(
+            warning_text(shown[0]), (shown[0]["start_m"] - pos) / 1000) if shown else "empty")
     for w in shown[:3]:
         dist = max(0, w["start_m"] - pos)
         status["ahead"].append(dict(
@@ -859,6 +933,7 @@ def traffic_status(x, y, heading=None):
         status["announce"] = __("In {distance}: {warning}", lang).format(
             distance=format_distance(max(dist, 100), short=False, lang=lang),
             warning=warning_text(w, lang))
+        log("announce: {}", status["announce"])
         break
     conf = poor.conf.routers.tomtom
     if conf.detours and not trip["offer"]:
@@ -878,6 +953,7 @@ def check_detour(i, x, y, heading, ahead, conf, status):
     if seen is not None and w["delay"] < seen + 300: return
     trip["evaluated"][key] = w["delay"]
     dist = w["start_m"] - pos
+    log("looking for a detour around {} in {:.1f} km (delay {} s)", w["kind"], dist / 1000, w["delay"])
     rects = trip["avoid"][:AVOID_MAX]
     rects = rects + jam_rectangles(jams, AVOID_MAX - len(rects))
     # Locations still ahead: the destination and waypoints not passed yet.
@@ -893,9 +969,11 @@ def check_detour(i, x, y, heading, ahead, conf, status):
         detour = parse_result(result, locs, MODE.get(conf.type, "car"),
                               conf.language, use_traffic)
     except Exception as error:
-        print("TomTom router: detour request failed:", error)
+        log("detour request failed: {}", redact(str(error)))
         return
-    if not detour or not detour.get("x"): return
+    if not detour or not detour.get("x"):
+        log("no detour route in the answer")
+        return
     summary = (result.get("routes") or [{}])[0].get("summary") or {}
     detour_time = float(summary.get("travelTimeInSeconds", 0) or 0)
     remaining = current["T"][-1] - current["T"][i]
@@ -903,6 +981,8 @@ def check_detour(i, x, y, heading, ahead, conf, status):
     jam = warning_text(w)
     where = format_distance(dist, short=True)
     still_in_jam = any(jam_key(d) == key for d in detour["warnings"])
+    log("detour: {}, {:+.0f} s against staying, still in the jam: {}",
+        describe(detour), extra, still_in_jam)
     if still_in_jam:
         advise(key, _("{jam} in {distance}: no detour found").format(jam=jam, distance=where), status)
         return
@@ -916,11 +996,13 @@ def check_detour(i, x, y, heading, ahead, conf, status):
     trip["offer"] = dict(id=trip["offer_count"], text=text, route=detour,
                          rects=rects, created=time.time())
     status["offer"] = dict(id=trip["offer_count"], text=text)
+    log("offer {}: {}", trip["offer_count"], text)
 
 def advise(key, text, status):
     if key in trip["advised"]: return
     trip["advised"].add(key)
     status["advice"] = text
+    log("advice: {}", text)
 
 def detour_accept(offer_id):
     """Take the offered detour: return its route and keep avoiding the jam."""
@@ -928,6 +1010,7 @@ def detour_accept(offer_id):
     if not offer or offer["id"] != offer_id: return None
     trip["offer"] = None
     trip["avoid"] = offer["rects"]
+    log("offer {} accepted", offer_id)
     return offer["route"]
 
 def detour_decline(offer_id):
@@ -935,4 +1018,5 @@ def detour_decline(offer_id):
     offer = trip["offer"]
     if offer and offer["id"] == offer_id:
         trip["offer"] = None
+        log("offer {} declined", offer_id)
     return True

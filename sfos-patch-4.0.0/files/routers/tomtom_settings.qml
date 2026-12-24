@@ -422,4 +422,30 @@ FormLayoutPL {
             app.conf.set("routers.tomtom.warn_unpaved", checked ? 1 : 0);
         }
     }
+
+    SectionHeaderPL {
+        text: app.tr("Log file")
+        visible: full
+    }
+
+    TextSwitchPL {
+        id: logSwitch
+        anchors.left: parent.left
+        anchors.right: parent.right
+        description: app.tr("Writes what the router asks TomTom, the answers and its decisions while navigating, for looking at a drive afterwards. Holds your positions; stays on the phone.") +
+                     (logSwitch.path ? "\n" + logSwitch.path : "")
+        text: app.tr("Write a log file")
+        visible: full
+        property string path: ""
+        Component.onCompleted: {
+            checked = app.conf.get("routers.tomtom.log");
+            py.call("poor.app.router.call", ["log_path"], function(p) {
+                if (p) logSwitch.path = p;
+            });
+        }
+        onCheckedChanged: {
+            if (!visible) return;
+            app.conf.set("routers.tomtom.log", checked ? 1 : 0);
+        }
+    }
 }

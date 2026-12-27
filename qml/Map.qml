@@ -312,6 +312,13 @@ MapboxMap {
     }
 
     Connections {
+        target: trafficWarning
+        onBesideMarkerChanged: map.updateMargins();
+        onVisibleChanged: map.updateMargins();
+        onYChanged: map.updateMargins();
+    }
+
+    Connections {
         target: pois
         onPoiChanged: map.updatePois()
     }
@@ -709,6 +716,9 @@ MapboxMap {
         var footer = !app.infoPanelOpen && (app.mode === modes.explore || app.mode === modes.exploreRoute) && menuButton ? menuButton.height + menuButton.anchors.bottomMargin : 0;
         footer += !app.infoPanelOpen && (app.mode === modes.navigate || app.mode === modes.navigatePost || app.mode === modes.followMe) && referenceBlockBottom ? referenceBlockBottom.height : 0;
         footer += !app.infoPanelOpen && (app.mode === modes.navigate || app.mode === modes.navigatePost || app.mode === modes.followMe) && streetName ? streetName.height : 0
+        // The traffic warning sits above the street name: keep the position clear of it.
+        if (!app.infoPanelOpen && trafficWarning && trafficWarning.visible && !trafficWarning.besideMarker)
+            footer = Math.max(footer, map.height - trafficWarning.y);
         footer += app.infoPanelOpen && infoPanel ? infoPanel.height : 0
         footer = Math.min(footer, map.height / 2.0);
 

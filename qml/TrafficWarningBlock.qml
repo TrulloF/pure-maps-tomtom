@@ -20,21 +20,41 @@ import QtQuick 2.0
 import pm.platform 1.0
 
 // Next route warning ahead (jam, closure, toll...) and detour offers,
-// shown while navigating with a router that provides them.
+// shown while navigating with a router that provides them. Sits at the bottom,
+// above the street name, to keep the road ahead free; Map.qml moves the
+// position marker up accordingly.
 Rectangle {
     id: block
-    anchors.top: notification.visible ? notification.bottom : referenceBlockTop.bottom
-    anchors.topMargin: styler.themePaddingLarge
-    anchors.horizontalCenter: parent.horizontalCenter
     color: styler.blockBg
     height: column.height + 2*padding
     radius: 0.85 * padding
     visible: !app.modalDialog && app.mode === modes.navigate && (warning || offer)
     width: offer ? maxWidth :
                    Math.min(maxWidth, dot.width + warningRow.spacing + warningLabel.implicitWidth + 2*padding)
+    x: besideMarker ? styler.themeHorizontalPageMargin : (parent.width - width) / 2
+    y: bottomEdge - height - styler.themePaddingMedium
     z: 390
 
-    property real maxWidth: parent.width - 2*styler.themeHorizontalPageMargin
+    // In landscape an offer is too tall to go below the position marker: it goes
+    // to the left of it.
+    property bool besideMarker: offer && !app.portrait ? true : false
+    // A warning fits between the speed limit and the scale bar. An offer needs
+    // the full width for its buttons and goes above the speed limit.
+    property real bottomEdge: {
+        if (!offer) return streetName.y;
+        var edge = Math.min(streetName.y, referenceBlockBottomLeft.y, referenceBlockBottomRight.y);
+        return speedLimit.visible ? Math.min(edge, speedLimit.y) : edge;
+    }
+    property real maxWidth: besideMarker ?
+                                parent.width/2 - styler.themeHorizontalPageMargin - 3*styler.themePaddingLarge :
+                                parent.width - 2*(offer ? styler.themeHorizontalPageMargin : sideWidth)
+    property real sideWidth: {
+        var left = Math.max(referenceBlockBottomLeft.width,
+                            speedLimit.visible ? speedLimit.x + speedLimit.width : 0);
+        var right = Math.max(referenceBlockBottomRight.width,
+                             scaleBar.visible && !scaleBar.hidden ? scaleBar.width : 0);
+        return Math.max(left, right) + styler.themePaddingMedium;
+    }
     property var  offer: status && status.offer ? status.offer : null
     property real padding: 1.5 * styler.themePaddingMedium
     property var  status: app.navigator ? app.navigator.trafficStatus : null
@@ -79,13 +99,15 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 color: styler.themePrimaryColor
                 font.pixelSize: styler.themeFontSizeSmall
+                maximumLineCount: 2
                 text: {
                     if (!block.warning) return "";
                     if (block.warning.inside) return block.warning.text;
                     return app.tr("%1 in %2", block.warning.text, block.warning.dist);
                 }
-                truncMode: truncModes.fade
+                truncMode: truncModes.elide
                 width: Math.min(implicitWidth, block.maxWidth - 2*block.padding - dot.width - warningRow.spacing)
+                wrapMode: Text.WordWrap
             }
         }
 

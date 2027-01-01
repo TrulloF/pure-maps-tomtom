@@ -256,6 +256,28 @@ class TestTraffic(poor.test.TestCase):
         status = self.router.call("traffic_status", 12.0, 48.0, 0)
         assert status["ahead"] == []
 
+    def test_on_route_between_distant_points(self):
+        # The route points are 1.1 km apart, the position is in the middle.
+        self.start()
+        poor.conf.set("routers.tomtom.detours", 0)
+        assert self.router.call("traffic_status", 11.0, 48.005, 0)["ahead"]
+        # 220 m beside the road is still on it, 370 m is not.
+        assert self.router.call("traffic_status", 11.003, 48.005, 0)["ahead"]
+        assert not self.router.call("traffic_status", 11.005, 48.005, 0)["ahead"]
+
+    def test_locate(self):
+        self.start()
+        locate = self.provider.locate
+        D = self.provider.current["D"]
+        T = self.provider.current["T"]
+        i, pos = locate(11.0, 48.025)
+        assert i == 2 and abs(pos - (D[2] + D[3]) / 2) < 5
+        assert abs(self.provider.time_at(i, pos) - (T[2] + T[3]) / 2) < 1
+        assert locate(11.0, 48.0) == (0, 0)
+        # Beyond the end: at the last point.
+        assert locate(11.0, 48.111) == (len(D) - 1, D[-1])
+        assert self.provider.time_at(len(D) - 1, D[-1]) == T[-1]
+
     def test_unknown_call(self):
         assert self.router.call("no_such_function") is None
 

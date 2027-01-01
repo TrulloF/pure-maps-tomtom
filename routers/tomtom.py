@@ -822,25 +822,46 @@ def time_profile(X, Y, D, maneuvers):
             T[i] = t0 + (t1 - t0) * ((D[i] - D[i0]) / span if span > 0 else 0)
     return T
 
+def time_at(i, pos):
+    """Return the expected time in seconds from the start to `pos` meters,
+    which is at or after route point i and before the next one."""
+    D, T = current["D"], current["T"]
+    if i + 1 >= len(D) or D[i+1] <= D[i]: return T[i]
+    return T[i] + (T[i+1] - T[i]) * (pos - D[i]) / (D[i+1] - D[i])
+
 def locate(x, y):
-    """Return the index of the route point nearest to (x, y), or None."""
-    X, Y = current["X"], current["Y"]
+    """Return the position on the route nearest to (x, y), or None if off it.
+
+    The position is a tuple of the index of the last route point passed and
+    the distance in meters from the start. Distances are measured to the line
+    between the route points: on straight roads these can be a kilometer apart.
+    """
+    X, Y, D = current["X"], current["Y"], current["D"]
     n = len(X)
     cos = math.cos(math.radians(y))
-    def dist2(i):
-        dx = (X[i] - x) * cos
-        dy = Y[i] - y
-        return dx*dx + dy*dy
+    def nearest(k):
+        """Return squared distance to line k, k+1 and the place on it, 0-1."""
+        ax, ay = (X[k] - x) * cos, Y[k] - y
+        k1 = min(k + 1, n - 1)
+        dx, dy = (X[k1] - X[k]) * cos, Y[k1] - Y[k]
+        length2 = dx*dx + dy*dy
+        t = -(ax*dx + ay*dy) / length2 if length2 > 0 else 0.0
+        t = max(0.0, min(1.0, t))
+        ax, ay = ax + t*dx, ay + t*dy
+        return ax*ax + ay*ay, k, t
     def best(lo, hi):
-        i = min(range(lo, hi), key=dist2)
-        return i, math.sqrt(dist2(i)) * 111320
+        d2, k, t = min(map(nearest, range(lo, hi)))
+        return math.sqrt(d2) * 111320, k, t
+    last = max(1, n - 1)
     i0 = current["index"]
-    i, d = best(max(0, i0 - 20), min(n, i0 + 400))
+    d, i, t = best(max(0, i0 - 20), min(last, i0 + 400))
     if d > 100:
-        i, d = best(0, n)
+        d, i, t = best(0, last)
     if d > OFF_ROUTE_M: return None
+    if t >= 1:
+        i, t = i + 1, 0.0
     current["index"] = i
-    return i
+    return i, D[i] + (t * (D[i+1] - D[i]) if t > 0 else 0)
 
 def jam_key(w):
     """Identify a jam across route updates: the jam's head barely moves."""
@@ -885,17 +906,17 @@ def traffic_status(x, y, heading=None):
     and `offer` (a detour offer with `id` and `text`).
     """
     if not current: return None
-    i = locate(x, y)
+    place = locate(x, y)
     status = dict(ahead=[], offer=None)
     offer = trip["offer"]
     if offer and time.time() - offer["created"] > DETOUR_OFFER_TIMEOUT_S:
         trip["offer"] = offer = None
     if offer: status["offer"] = dict(id=offer["id"], text=offer["text"])
-    if (i is None) != trip["off_route"]:
-        trip["off_route"] = i is None
-        log("{} at {:.5f},{:.5f}", "off the route" if i is None else "back on the route", y, x)
-    if i is None: return status
-    pos = current["D"][i]
+    if (place is None) != trip["off_route"]:
+        trip["off_route"] = place is None
+        log("{} at {:.5f},{:.5f}", "off the route" if place is None else "back on the route", y, x)
+    if place is None: return status
+    i, pos = place
     if time.time() - trip["logged_at"] >= LOG_POSITION_S:
         trip["logged_at"] = time.time()
         log("position {:.5f},{:.5f} heading {}, {:.1f} of {:.1f} km", y, x, heading,
@@ -937,12 +958,11 @@ def traffic_status(x, y, heading=None):
         break
     conf = poor.conf.routers.tomtom
     if conf.detours and not trip["offer"]:
-        check_detour(i, x, y, heading, ahead, conf, status)
+        check_detour(i, pos, x, y, heading, ahead, conf, status)
     return status
 
-def check_detour(i, x, y, heading, ahead, conf, status):
+def check_detour(i, pos, x, y, heading, ahead, conf, status):
     """Look for a detour around the next jam ahead, once per jam."""
-    pos = current["D"][i]
     jams = [w for w in ahead
             if worth_detour(w, conf) and w["start_m"] - pos >= DETOUR_MIN_AHEAD_M]
     if not jams: return
@@ -976,7 +996,7 @@ def check_detour(i, x, y, heading, ahead, conf, status):
         return
     summary = (result.get("routes") or [{}])[0].get("summary") or {}
     detour_time = float(summary.get("travelTimeInSeconds", 0) or 0)
-    remaining = current["T"][-1] - current["T"][i]
+    remaining = current["T"][-1] - time_at(i, pos)
     extra = detour_time - remaining
     jam = warning_text(w)
     where = format_distance(dist, short=True)

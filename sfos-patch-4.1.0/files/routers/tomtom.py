@@ -312,20 +312,16 @@ def parse_result(result, locations, mode, language, use_traffic):
     routes = result.get("routes") or []
     if not routes: return dict()
     r = routes[0]
-    X, Y, location_indexes = [], [], [0]
-    for leg in r.get("legs") or []:
-        for p in leg.get("points") or []:
-            X.append(float(p["longitude"]))
-            Y.append(float(p["latitude"]))
-        if X: location_indexes.append(len(X) - 1)
+    guidance = r.get("guidance") or {}
+    X, Y, location_indexes, instructions, vertex = build_geometry(
+        r.get("legs") or [], guidance.get("instructions") or [])
     if not X: return dict()
     # One leg per pair of consecutive locations; anything else means TomTom
     # changed the waypoints and the indexes cannot be trusted.
     if len(location_indexes) != len(locations):
         log("{} legs for {} locations", len(location_indexes) - 1, len(locations))
         location_indexes = [0] + [-1] * (len(locations) - 2) + [len(X) - 1]
-    guidance = r.get("guidance") or {}
-    instructions = guidance.get("instructions") or []
+    sections = [move_section(s, vertex) for s in r.get("sections") or []]
     lang = language.replace("-", "_")
     maneuvers = build_maneuvers(instructions, X, Y, lang)
     route = dict(x=X, y=Y,
@@ -334,7 +330,7 @@ def parse_result(result, locations, mode, language, use_traffic):
                  maneuvers=maneuvers,
                  mode=mode,
                  language=lang,
-                 warnings=build_warnings(r.get("sections") or [], X, Y))
+                 warnings=build_warnings(sections, X, Y))
     if use_traffic:
         # Always set, even when 0: its presence is what makes Pure Maps
         # re-request the route periodically while navigating, so jams that
@@ -342,6 +338,49 @@ def parse_result(result, locations, mode, language, use_traffic):
         summary = r.get("summary") or {}
         route["traffic"] = max(0, int(summary.get("trafficDelayInSeconds", 0) or 0))
     return route
+
+def build_geometry(legs, instructions):
+    """Return route line, location indexes, instructions and index map.
+
+    TomTom may place an instruction between two route points; its pointIndex
+    is then the point before. Pure Maps needs maneuvers on the route line's
+    own points, so such places are added to the line. The instructions come
+    back with pointIndex counting the added points; the index map gives the
+    new index of each of TomTom's points.
+    """
+    legs = [leg.get("points") or [] for leg in legs]
+    count = sum(len(points) for points in legs)
+    instructions = [dict(i) for i in instructions]
+    at = {}
+    for instr in instructions:
+        i = instr.get("pointIndex", None)
+        if isinstance(i, int) and 0 <= i < count:
+            at.setdefault(i, []).append(instr)
+    X, Y, location_indexes, vertex = [], [], [0], []
+    for points in legs:
+        for p in points:
+            X.append(float(p["longitude"]))
+            Y.append(float(p["latitude"]))
+            vertex.append(len(X) - 1)
+            for instr in at.get(len(vertex) - 1, []):
+                q = instr.get("point") or {}
+                # nothing can follow the last point of the route
+                if len(vertex) < count and "longitude" in q and "latitude" in q:
+                    x, y = float(q["longitude"]), float(q["latitude"])
+                    if (x, y) != (X[-1], Y[-1]):
+                        X.append(x)
+                        Y.append(y)
+                instr["pointIndex"] = len(X) - 1
+        if X: location_indexes.append(vertex[-1])
+    return X, Y, location_indexes, instructions, vertex
+
+def move_section(section, vertex):
+    """Return `section` with its point indexes mapped by `vertex`."""
+    section = dict(section)
+    for key in ("startPointIndex", "endPointIndex"):
+        i = min(max(int(section.get(key, 0) or 0), 0), len(vertex) - 1)
+        section[key] = vertex[i]
+    return poor.AttrDict(section)
 
 def build_maneuvers(instructions, X, Y, lang):
     """Return Pure Maps maneuvers for TomTom guidance instructions."""

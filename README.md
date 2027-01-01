@@ -8,7 +8,7 @@
 > - an optional log file of requests, answers and decisions, for looking at a drive afterwards;
 > - German translation of the new texts.
 >
-> For the released Pure Maps 4.0.0 from Sailfish OS Chum there is a ready patch with install script in `sfos-patch-4.0.0/` (also attached to the releases; the release `3.5.1-tomtom1` has the one for 3.5.1).
+> For the released Pure Maps 4.1.0 from Sailfish OS Chum there is a ready patch with install script in `sfos-patch-4.1.0/` (also attached to the releases; the release `3.5.1-tomtom1` has the one for 3.5.1, `4.0.0-tomtom3` the one for 4.0.0).
 >
 > You need your own free TomTom API key (Preferences → API keys). Not affiliated with TomTom. Licensed like Pure Maps under the GPL-3.0 (see `COPYING`). Everything below is the original README.
 

@@ -15,6 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+import copy
 import poor
 import poor.test
 
@@ -102,6 +103,26 @@ class TestModule(poor.test.TestCase):
         assert man[4]["sign"]["exit_number"] == ["21"]
         # Maneuvers sit on route vertices.
         assert man[5]["x"] == route_x(self.parse(), 8)
+
+    def test_instruction_between_route_points(self):
+        # Halfway between points 1 and 2 (and a jam behind it).
+        response = copy.deepcopy(RESPONSE)
+        r = response["routes"][0]
+        half = dict(latitude=48.0015, longitude=11.0015)
+        r["guidance"]["instructions"][1].update(
+            maneuver="TURN_LEFT", point=half)
+        r["sections"] = [dict(JAM)]
+        route = self.provider.parse_result(
+            poor.AttrDict(response), LOCATIONS, "car", "en-GB", True)
+        assert len(route["x"]) == 13
+        assert route["x"][2] == 11.0015
+        assert route["location_indexes"] == [0, 6, 12]
+        assert route["maneuvers"][1]["x"] == 11.0015
+        points = list(zip(route["x"], route["y"]))
+        assert all((m["x"], m["y"]) in points for m in route["maneuvers"])
+        w = route["warnings"][0]
+        assert (w["start"], w["end"]) == (4, 6)
+        assert w["line"][0] == [11.003, 48.003]
 
     def test_heading(self):
         n = self.provider.normalize_heading

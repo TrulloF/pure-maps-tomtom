@@ -1,5 +1,5 @@
 #!/bin/sh
-# Replaces the TomTom router of Pure Maps 4.0.0 from Sailfish OS Chum with the
+# Replaces the TomTom router of Pure Maps 4.1.0 from Sailfish OS Chum with the
 # one of pure-maps-tomtom (route warnings, detours around jams).
 # Run as root:  sh install.sh
 # Changed files are saved to /usr/share/harbour-pure-maps/.tomtom-orig first;
@@ -9,8 +9,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 D=/usr/share/harbour-pure-maps
 B=$D/.tomtom-orig
 VER=$(rpm -q --qf '%{VERSION}' harbour-pure-maps 2>/dev/null) || { echo "harbour-pure-maps is not installed"; exit 1; }
-[ "$VER" = "4.0.0" ] || { echo "made for harbour-pure-maps 4.0.0, found $VER: nothing changed"; exit 1; }
-# left behind by the patch for 3.5.1 (4.0.0 keeps its QML files in pm/)
+[ "$VER" = "4.1.0" ] || { echo "made for harbour-pure-maps 4.1.0, found $VER: nothing changed"; exit 1; }
+# left behind by the patch for 3.5.1 (since 4.0.0 the QML files are in pm/)
 if [ -f "$D/qml/TrafficWarningBlock.qml" ] && ! rpm -qf "$D/qml/TrafficWarningBlock.qml" >/dev/null 2>&1; then
     rm -f "$D/qml/TrafficWarningBlock.qml"
     rmdir "$D/qml" 2>/dev/null || true
@@ -18,7 +18,13 @@ fi
 cd "$HERE/files"
 FILES=$(find . -type f | sed 's|^\./||')
 # a reinstalled or updated package has its own files again: the backup is stale then
-if [ -d "$B" ] && ! rpm -V harbour-pure-maps 2>/dev/null | grep -q "$D/"; then rm -rf "$B" "$B.files"; fi
+if [ -d "$B" ] && ! rpm -V harbour-pure-maps 2>/dev/null | grep -q "$D/"; then
+    # an update leaves the files the patch had added: they are not originals
+    for f in $(cat "$B.files" 2>/dev/null); do
+        if [ -f "$D/$f" ] && ! rpm -qf "$D/$f" >/dev/null 2>&1; then rm -f "$D/$f"; fi
+    done
+    rm -rf "$B" "$B.files"
+fi
 # changed files without a backup: the originals would be lost
 if [ ! -d "$B" ] && rpm -V harbour-pure-maps 2>/dev/null | grep -q "$D/"; then
     echo "Pure Maps files are already changed; reinstall harbour-pure-maps first:"

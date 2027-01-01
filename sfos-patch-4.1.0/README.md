@@ -1,6 +1,6 @@
-# TomTom router for Pure Maps 4.0.0 on Sailfish OS
+# TomTom router for Pure Maps 4.1.0 on Sailfish OS
 
-Pure Maps 4.0.0 from Sailfish OS Chum has a TomTom router of its own. This patch replaces it with the router of this fork (branch `tomtom-router`): route warnings for jams, closures, roadworks and other incidents (switchable per type, shown on the map and announced during navigation), detour checks around jams, more avoid options, and German texts. Pure Maps' TomTom maps and search stay as they are; both use the same API key.
+Pure Maps 4.1.0 from Sailfish OS Chum has a TomTom router of its own. This patch replaces it with the router of this fork (branch `tomtom-router`): route warnings for jams, closures, roadworks and other incidents (switchable per type, shown on the map and announced during navigation), detour checks around jams, more avoid options, and German texts. Pure Maps' TomTom maps and search stay as they are; both use the same API key.
 
 `files/` holds the changed files of the branch as they are installed (`qml/` is `pm/` in the package), the German translations compiled from `po/de_DE.po`, and the package's `pm/qmldir` with the new `TrafficWarningBlock` added.
 
